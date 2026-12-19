@@ -118,7 +118,7 @@ function LoginForm() {
                 href="/forgot-password"
                 className="text-xs font-normal text-ink-500 underline"
               >
-                Zapomenuté?
+                Zapomenuté heslo?
               </Link>
             </span>
           }

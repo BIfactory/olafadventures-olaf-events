@@ -760,6 +760,16 @@ function EventLinksSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wsSlug, eventSlug]);
 
+  // Odkaz „Odkazy" z cockpitu vede na `edit#odkazy`. Při přechodu v
+  // aplikaci sekce v okamžiku navigace ještě neexistuje (stránka se
+  // načítá až potom), takže prohlížeč k ní sám neposune — dorovnáme to
+  // jednou po načtení odkazů.
+  const loaded = rows !== null || error !== null;
+  useEffect(() => {
+    if (!loaded || window.location.hash !== "#odkazy") return;
+    document.getElementById("odkazy")?.scrollIntoView({ block: "start" });
+  }, [loaded]);
+
   async function handleDelete(link: EventLinkRow) {
     const ok = await confirmDialog({
       title: `Smazat odkaz „${link.title}"?`,
