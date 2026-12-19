@@ -2772,6 +2772,22 @@ def my_rsvp_documents(
     )
 
 
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def my_rsvp_requirements(
+    request: Request, workspace_slug: str, event_slug: str
+) -> Response:
+    """Požadavky vlastní registrace (dokumenty, smlouva, platba) pro
+    přehled „Moje registrace". Stejná logika jako dashboard
+    (`events.requirements`). Jen vlastní registrace — cizí = 404."""
+    from .requirements import rsvp_requirements
+
+    rsvp = _my_rsvp_or_404(request.user, workspace_slug, event_slug)
+    if rsvp is None:
+        return Response(status=status.HTTP_404_NOT_FOUND)
+    return Response(rsvp_requirements(rsvp))
+
+
 @api_view(["DELETE"])
 @permission_classes([IsAuthenticated])
 def my_rsvp_document_detail(

@@ -13,6 +13,8 @@ import {
 interface Props {
   workspaceSlug: string;
   eventSlug: string;
+  /** Volá se po nahrání / smazání — přehled požadavků se obnoví. */
+  onChange?: () => void;
 }
 
 /**
@@ -26,7 +28,11 @@ interface Props {
  * page reads consistently. Per-row chrome is just the file info and
  * action buttons; the badge stays at the section level.
  */
-export function RequiredDocsPanel({ workspaceSlug, eventSlug }: Props) {
+export function RequiredDocsPanel({
+  workspaceSlug,
+  eventSlug,
+  onChange,
+}: Props) {
   const [bundle, setBundle] = useState<RSVPDocumentsBundle | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [hidden, setHidden] = useState(false);
@@ -55,6 +61,7 @@ export function RequiredDocsPanel({ workspaceSlug, eventSlug }: Props) {
     try {
       await events.uploadDocument(workspaceSlug, eventSlug, key, file);
       await reload();
+      onChange?.();
     } catch (err) {
       setError(
         err instanceof ApiError
@@ -78,6 +85,7 @@ export function RequiredDocsPanel({ workspaceSlug, eventSlug }: Props) {
     try {
       await events.deleteDocument(workspaceSlug, eventSlug, id);
       await reload();
+      onChange?.();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Smazání selhalo.");
     } finally {

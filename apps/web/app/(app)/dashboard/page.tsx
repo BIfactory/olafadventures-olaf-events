@@ -403,7 +403,9 @@ function TodoCard({ item }: { item: TodoItem }) {
         ? "Odkaz k podpisu vypršel. Požádej organizátora o nové zaslání."
         : item.contract_status === "rejected"
           ? "Smlouva nebyla podepsána. Požádej organizátora o nové zaslání."
-          : "Odkaz k podpisu ti přišel e-mailem.";
+          : canSign
+            ? "Smlouvu podepíšeš elektronicky u poskytovatele podpisu."
+            : "Odkaz k podpisu ti přišel e-mailem.";
     const body = (
       <>
         <div className="min-w-0 flex-1">

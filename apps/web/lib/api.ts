@@ -553,6 +553,31 @@ export interface RSVPDocument {
   reject_reason: string;
 }
 
+export interface RegistrationRequirements {
+  /** False u zrušené registrace a u organizátora / správce akce. */
+  applies: boolean;
+  /** Počet položek, které čekají na účastníka (jako v dashboardu). */
+  open_count: number;
+  documents: Array<{
+    key: string;
+    label: string;
+    state: "missing" | "pending" | "verified" | "rejected";
+    reject_reason: string;
+  }>;
+  contract: {
+    status: "not_sent" | "pending" | "sent" | "signed" | "rejected" | "expired";
+    /** Jen ve stavu "sent" a jen https. */
+    signing_url: string;
+    signed_at: string | null;
+  } | null;
+  payment: {
+    status: "pending" | "paid" | "refunded" | "waived";
+    amount: string;
+    currency: string;
+    needs_action: boolean;
+  } | null;
+}
+
 export interface RSVPDocumentsBundle {
   required: RequiredDocumentSpec[];
   uploaded: RSVPDocument[];
@@ -2705,6 +2730,12 @@ export const events = {
         method: "PATCH",
         body: JSON.stringify({ item_id: itemId, is_checked: isChecked }),
       },
+    ),
+  /** Požadavky vlastní registrace (dokumenty, smlouva, platba) —
+   *  stejná logika jako dashboard „Čeká na tebe". */
+  myRequirements: (workspaceSlug: string, eventSlug: string) =>
+    apiFetch<RegistrationRequirements>(
+      `/api/events/${workspaceSlug}/${eventSlug}/rsvp/requirements/`,
     ),
   myDocuments: (workspaceSlug: string, eventSlug: string) =>
     apiFetch<RSVPDocumentsBundle>(

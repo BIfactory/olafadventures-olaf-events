@@ -130,3 +130,80 @@ def contract_needs_action(state: dict | None) -> bool:
         RSVPContract.STATUS_REJECTED,
         RSVPContract.STATUS_EXPIRED,
     )
+
+
+def payment_needs_action(rsvp) -> bool:
+    """Platba čeká na účastníka — stejná podmínka jako v dashboardu."""
+    from .models import RSVP
+
+    return bool(
+        rsvp.payment_status == RSVP.PAYMENT_PENDING and rsvp.payment_due_amount
+    )
+
+
+def payment_state(rsvp) -> dict | None:
+    """Stav platby registrace, nebo None, když se platba neřeší
+    (akce zdarma a nic není k úhradě)."""
+    from .models import RSVP
+
+    if not rsvp.payment_due_amount and rsvp.payment_status in (
+        RSVP.PAYMENT_PENDING,
+        RSVP.PAYMENT_WAIVED,
+    ):
+        return None
+    return {
+        "status": rsvp.payment_status,
+        "amount": str(rsvp.payment_due_amount) if rsvp.payment_due_amount else "",
+        "currency": rsvp.payment_currency or "CZK",
+        "needs_action": payment_needs_action(rsvp),
+    }
+
+
+def is_self_managed(rsvp, admin_workspace_ids=None) -> bool:
+    """Organizátor akce nebo správce její komunity požadavky sám sobě
+    neplní (stejné pravidlo jako dashboard). Nejde o kontrolu
+    oprávnění — jen o to, zda položky zobrazit jako úkoly."""
+    if rsvp.is_organizer:
+        return True
+    if admin_workspace_ids is None:
+        from workspaces.models import WorkspaceMember
+
+        return WorkspaceMember.objects.filter(
+            workspace_id=rsvp.event.workspace_id,
+            user_id=rsvp.user_id,
+            role__in=[WorkspaceMember.ROLE_OWNER, WorkspaceMember.ROLE_ADMIN],
+        ).exists()
+    return rsvp.event.workspace_id in admin_workspace_ids
+
+
+def rsvp_requirements(rsvp) -> dict:
+    """Souhrn požadavků jedné registrace pro přehled „Moje registrace".
+
+    `applies=False` u zrušené / odmítnuté registrace a u organizátora či
+    správce akce — dashboard pro ně úkoly také neukazuje. `open_count`
+    počítá stejné položky jako dashboard (platba, smlouva, chybějící
+    nebo zamítnuté dokumenty).
+    """
+    from .models import RSVP
+
+    documents = required_document_states(rsvp)
+    contract = contract_state(rsvp)
+    payment = payment_state(rsvp)
+    applies = rsvp.status not in (
+        RSVP.STATUS_CANCELLED,
+        RSVP.STATUS_NO,
+    ) and not is_self_managed(rsvp)
+    open_count = 0
+    if applies:
+        open_count = (
+            int(payment_needs_action(rsvp))
+            + int(contract_needs_action(contract))
+            + sum(1 for d in documents if d["state"] in DOC_ACTION_STATES)
+        )
+    return {
+        "applies": applies,
+        "open_count": open_count,
+        "documents": documents,
+        "contract": contract,
+        "payment": payment,
+    }

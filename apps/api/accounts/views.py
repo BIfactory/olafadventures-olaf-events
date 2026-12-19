@@ -677,6 +677,8 @@ def me_todo(request: Request) -> Response:
         DOC_ACTION_STATES,
         contract_needs_action,
         contract_state,
+        is_self_managed,
+        payment_needs_action,
         required_document_states,
     )
     from workspaces.models import WorkspaceMember
@@ -709,11 +711,11 @@ def me_todo(request: Request) -> Response:
         # Skip self-managed events — owner/admin nemusí sám sobě dokládat
         # ani platit, je-li označen jako organizátor nebo má roli ve
         # workspace-u akce.
-        if rsvp.is_organizer or event.workspace_id in admin_workspace_ids:
+        if is_self_managed(rsvp, admin_workspace_ids):
             continue
 
         # Payment todo
-        if rsvp.payment_status == RSVP.PAYMENT_PENDING and rsvp.payment_due_amount:
+        if payment_needs_action(rsvp):
             items.append({
                 "kind": "payment",
                 "rsvp_id": rsvp.id,
