@@ -346,8 +346,13 @@ function TodoCard({ item }: { item: TodoItem }) {
   // on — payment lands on #platba, document upload on #dokumenty. The
   // ?tab=registrace pin guarantees we land on the management tab, not
   // on the discussion wall.
-  const anchor = item.kind === "payment" ? "platba" : "dokumenty";
-  const eventHref = `/events/${item.workspace_slug}/${item.event_slug}?tab=registrace#${anchor}`;
+  const anchor =
+    item.kind === "payment"
+      ? "platba"
+      : item.kind === "document"
+        ? "dokumenty"
+        : "";
+  const eventHref = `/events/${item.workspace_slug}/${item.event_slug}?tab=registrace${anchor ? `#${anchor}` : ""}`;
   const eventDate = new Date(item.event_starts_at).toLocaleDateString("cs-CZ", {
     day: "numeric",
     month: "short",
@@ -388,7 +393,56 @@ function TodoCard({ item }: { item: TodoItem }) {
     );
   }
 
-  // Document todo
+  if (item.kind === "contract") {
+    // Podpis probíhá u poskytovatele podpisu — ve stavu „sent" vede
+    // karta rovnou na podpisový odkaz. Odmítnutou nebo prošlou smlouvu
+    // musí znovu poslat organizátor.
+    const canSign = item.contract_status === "sent" && !!item.signing_url;
+    const note =
+      item.contract_status === "expired"
+        ? "Odkaz k podpisu vypršel. Požádej organizátora o nové zaslání."
+        : item.contract_status === "rejected"
+          ? "Smlouva nebyla podepsána. Požádej organizátora o nové zaslání."
+          : "Odkaz k podpisu ti přišel e-mailem.";
+    const body = (
+      <>
+        <div className="min-w-0 flex-1">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-warning">
+            Podepsat smlouvu
+          </p>
+          <p className="mt-1 text-base font-semibold text-ink-900">
+            {item.event_title}
+          </p>
+          <p className="mt-1 text-xs text-ink-500">
+            {item.workspace_name} · {eventDate}
+          </p>
+          <p className="mt-1 text-xs text-ink-700">{note}</p>
+        </div>
+        <p className="text-xs text-ink-500 sm:shrink-0">
+          {canSign ? "Podepsat smlouvu ↗" : "Otevřít registraci →"}
+        </p>
+      </>
+    );
+    const cls =
+      "flex flex-col gap-3 rounded-2xl border border-warning/30 bg-warning/5 p-5 transition-colors hover:border-warning hover:bg-warning/10 focus-ring sm:flex-row sm:items-center sm:justify-between";
+    return canSign ? (
+      <a
+        href={item.signing_url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={cls}
+      >
+        {body}
+      </a>
+    ) : (
+      <Link href={eventHref} className={cls}>
+        {body}
+      </Link>
+    );
+  }
+
+  // Document todo — chybějící, nebo zamítnutý organizátorem.
+  const rejected = item.doc_state === "rejected";
   return (
     <Link
       href={eventHref}
@@ -396,7 +450,7 @@ function TodoCard({ item }: { item: TodoItem }) {
     >
       <div className="min-w-0 flex-1">
         <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-warning">
-          Doložit
+          {rejected ? "Doložit znovu" : "Doložit"}
         </p>
         <p className="mt-1 text-base font-semibold text-ink-900">
           {item.doc_label}
@@ -404,8 +458,16 @@ function TodoCard({ item }: { item: TodoItem }) {
         <p className="mt-1 text-xs text-ink-500">
           {item.event_title} · {item.workspace_name} · {eventDate}
         </p>
+        {rejected && (
+          <p className="mt-1 break-words text-xs text-danger">
+            Organizátor dokument zamítl
+            {item.reject_reason ? `: ${item.reject_reason}` : "."}
+          </p>
+        )}
       </div>
-      <p className="text-xs text-ink-500 sm:shrink-0">Nahrát soubor →</p>
+      <p className="text-xs text-ink-500 sm:shrink-0">
+        {rejected ? "Nahrát opravený soubor →" : "Nahrát soubor →"}
+      </p>
     </Link>
   );
 }

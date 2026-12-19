@@ -906,6 +906,10 @@ class RSVPDocumentSerializer(serializers.ModelSerializer):
             "original_name",
             "uploaded_at",
             "verified_at",
+            # Zamítnutí organizátorem — účastník musí vědět, proč a že
+            # má nahrát opravu (důvod mu chodí i e-mailem).
+            "rejected_at",
+            "reject_reason",
         )
         read_only_fields = fields
 

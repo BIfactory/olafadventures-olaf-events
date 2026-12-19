@@ -549,6 +549,8 @@ export interface RSVPDocument {
   original_name: string;
   uploaded_at: string;
   verified_at: string | null;
+  rejected_at: string | null;
+  reject_reason: string;
 }
 
 export interface RSVPDocumentsBundle {
@@ -760,6 +762,23 @@ export type TodoItem =
       event_starts_at: string;
       doc_key: string;
       doc_label: string;
+      /** "missing" = nic nenahráno, "rejected" = organizátor zamítl. */
+      doc_state: "missing" | "rejected";
+      reject_reason: string;
+    }
+  | {
+      kind: "contract";
+      rsvp_id: number;
+      workspace_slug: string;
+      workspace_name: string;
+      event_slug: string;
+      event_title: string;
+      event_starts_at: string;
+      /** "sent" = čeká na podpis; "rejected" / "expired" = je třeba
+       *  požádat organizátora o nové zaslání. */
+      contract_status: "sent" | "rejected" | "expired";
+      /** Vyplněno jen ve stavu "sent" (https odkaz na podpis). */
+      signing_url: string;
     };
 
 export interface InvoiceItem {

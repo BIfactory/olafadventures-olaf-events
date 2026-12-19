@@ -520,16 +520,29 @@ def password_reset_confirm(request: Request) -> Response:
 def me_todo(request: Request) -> Response:
     """Dashboard "Čeká na tebe" feed — concrete items the user still owes.
 
-    Two kinds in V1:
+    Kinds:
       - payment: paid event whose RSVP.payment_status is still "pending".
-      - document: an event.required_documents entry marked required where
-        the user hasn't uploaded a matching RSVPDocument yet.
+      - document: a required event.required_documents entry that is
+        missing, or whose latest upload the organizer rejected
+        (`doc_state` = "missing" / "rejected" + `reject_reason`).
+      - contract: the event's contract waits for the participant —
+        sent for signing (`signing_url`), or rejected / expired so the
+        participant has to ask the organizer to send it again.
+
+    Document and contract states come from `events.requirements`, shared
+    with the registration overview.
 
     Each item carries the workspace + event slugs so the dashboard can
     link straight to the public landing where the QR + upload panels
     already render.
     """
-    from events.models import RSVP, RSVPDocument
+    from events.models import RSVP
+    from events.requirements import (
+        DOC_ACTION_STATES,
+        contract_needs_action,
+        contract_state,
+        required_document_states,
+    )
     from workspaces.models import WorkspaceMember
 
     items: list[dict] = []
@@ -579,35 +592,43 @@ def me_todo(request: Request) -> Response:
                 "iban": event.workspace.payment_iban,
             })
 
-        # Document todos
-        required = event.required_documents or []
-        if required:
-            uploaded_keys = set(
-                RSVPDocument.objects.filter(rsvp=rsvp).values_list(
-                    "key", flat=True
-                )
-            )
-            for spec in required:
-                key = spec.get("key")
-                if not key or not spec.get("required", True):
-                    continue
-                if key in uploaded_keys:
-                    continue
-                items.append({
-                    "kind": "document",
-                    "rsvp_id": rsvp.id,
-                    "workspace_slug": event.workspace.slug,
-                    "workspace_name": event.workspace.name,
-                    "event_slug": event.slug,
-                    "event_title": event.title,
-                    "event_starts_at": event.starts_at,
-                    "doc_key": key,
-                    "doc_label": spec.get("label") or key,
-                })
+        base = {
+            "rsvp_id": rsvp.id,
+            "workspace_slug": event.workspace.slug,
+            "workspace_name": event.workspace.name,
+            "event_slug": event.slug,
+            "event_title": event.title,
+            "event_starts_at": event.starts_at,
+        }
 
-    # Group by event for the UI — payment first, then docs (alpha by label).
+        # Contract todo
+        contract = contract_state(rsvp)
+        if contract_needs_action(contract):
+            items.append({
+                "kind": "contract",
+                **base,
+                "contract_status": contract["status"],
+                "signing_url": contract["signing_url"],
+            })
+
+        # Document todos — missing or rejected (re-upload needed)
+        for doc in required_document_states(rsvp):
+            if doc["state"] not in DOC_ACTION_STATES:
+                continue
+            items.append({
+                "kind": "document",
+                **base,
+                "doc_key": doc["key"],
+                "doc_label": doc["label"],
+                "doc_state": doc["state"],
+                "reject_reason": doc["reject_reason"],
+            })
+
+    # Group by event for the UI — payment first, then contract, then docs
+    # (alpha by label).
+    kind_order = {"payment": 0, "contract": 1, "document": 2}
     items.sort(key=lambda i: (
-        0 if i["kind"] == "payment" else 1,
+        kind_order[i["kind"]],
         i["event_starts_at"],
         i.get("doc_label", ""),
     ))
