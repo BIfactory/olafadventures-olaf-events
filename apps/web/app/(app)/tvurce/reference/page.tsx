@@ -11,7 +11,18 @@ type FilterState = {
   publicOnly: boolean;
   minRating: number;
   query: string;
+  /** Klíč akce `${workspace_slug}/${event_slug}`; "" = všechny akce. */
+  eventKey: string;
 };
+
+const EMPTY_FILTER: FilterState = {
+  publicOnly: false,
+  minRating: 1,
+  query: "",
+  eventKey: "",
+};
+
+const eventKeyOf = (r: EventFeedback) => `${r.workspace_slug}/${r.event_slug}`;
 
 /**
  * Reference — přehled všech zpětných vazeb napříč akcemi. Owner tady
@@ -22,11 +33,7 @@ type FilterState = {
 export default function ReferencesPage() {
   const [rows, setRows] = useState<EventFeedback[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<FilterState>({
-    publicOnly: false,
-    minRating: 1,
-    query: "",
-  });
+  const [filter, setFilter] = useState<FilterState>(EMPTY_FILTER);
   const [busyIds, setBusyIds] = useState<Set<number>>(new Set());
 
   useEffect(() => {
@@ -50,6 +57,7 @@ export default function ReferencesPage() {
     if (!rows) return null;
     const q = filter.query.trim().toLowerCase();
     return rows.filter((r) => {
+      if (filter.eventKey && eventKeyOf(r) !== filter.eventKey) return false;
       if (filter.publicOnly && !r.is_public) return false;
       if (r.rating < filter.minRating) return false;
       if (q) {
@@ -59,6 +67,35 @@ export default function ReferencesPage() {
       return true;
     });
   }, [rows, filter]);
+
+  // Akce, ke kterým existuje aspoň jedna zpětná vazba — z dat, která
+  // backend vrací jen pro komunity tvůrce. Stejný název ve více
+  // komunitách rozlišíme slugem komunity.
+  const eventOptions = useMemo(() => {
+    if (!rows) return [];
+    const byKey = new Map<string, { key: string; title: string; ws: string; count: number }>();
+    for (const r of rows) {
+      const key = eventKeyOf(r);
+      const cur = byKey.get(key);
+      if (cur) cur.count += 1;
+      else byKey.set(key, { key, title: r.event_title, ws: r.workspace_slug, count: 1 });
+    }
+    const list = [...byKey.values()];
+    const titleCount = new Map<string, number>();
+    for (const o of list) titleCount.set(o.title, (titleCount.get(o.title) ?? 0) + 1);
+    return list
+      .map((o) => ({
+        key: o.key,
+        label: `${o.title}${(titleCount.get(o.title) ?? 0) > 1 ? ` (${o.ws})` : ""} · ${o.count}`,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, "cs"));
+  }, [rows]);
+
+  const filterActive =
+    filter.query.trim() !== "" ||
+    filter.minRating !== EMPTY_FILTER.minRating ||
+    filter.publicOnly ||
+    filter.eventKey !== "";
 
   async function togglePublish(row: EventFeedback) {
     if (busyIds.has(row.id)) return;
@@ -145,6 +182,22 @@ export default function ReferencesPage() {
 
       {rows.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-surface p-3 text-sm">
+          <label className="flex min-w-0 max-w-full items-center gap-2">
+            <span className="shrink-0 text-ink-500">Akce:</span>
+            <select
+              value={filter.eventKey}
+              onChange={(e) => setFilter({ ...filter, eventKey: e.target.value })}
+              aria-label="Filtr podle akce"
+              className="min-w-0 max-w-full truncate rounded-md border border-border bg-surface px-2 py-1.5 text-sm sm:max-w-xs"
+            >
+              <option value="">Všechny akce</option>
+              {eventOptions.map((o) => (
+                <option key={o.key} value={o.key}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
           <input
             type="search"
             placeholder="Hledat v textu / jménu / názvu akce…"
@@ -179,14 +232,40 @@ export default function ReferencesPage() {
             />
             <span>Jen zveřejněné</span>
           </label>
+          {filterActive && (
+            <button
+              type="button"
+              onClick={() => setFilter(EMPTY_FILTER)}
+              className="text-sm font-medium text-ink-500 underline hover:text-ink-900"
+            >
+              Zrušit filtry
+            </button>
+          )}
         </div>
+      )}
+
+      {rows.length > 0 && filterActive && filtered && (
+        <p className="text-xs text-ink-500" aria-live="polite">
+          Zobrazeno {filtered.length} z {rows.length}
+        </p>
       )}
 
       {filtered && filtered.length === 0 ? (
         <div className="rounded-md border border-dashed border-border-strong bg-surface-muted/40 p-6 text-sm text-ink-500">
           {rows.length === 0
             ? "Rozešli žádost o zpětnou vazbu z cockpitu akce a odpovědi se objeví tady."
-            : "Filtr nic nevrací. Zkus je uvolnit."}
+            : (
+                <>
+                  Filtrům nic neodpovídá.{" "}
+                  <button
+                    type="button"
+                    onClick={() => setFilter(EMPTY_FILTER)}
+                    className="font-medium text-ink-900 underline"
+                  >
+                    Zrušit filtry
+                  </button>
+                </>
+              )}
         </div>
       ) : (
         <ul className="flex flex-col gap-3">
