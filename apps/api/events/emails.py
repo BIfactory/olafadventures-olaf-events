@@ -173,10 +173,22 @@ def send_rsvp_confirmation(rsvp: RSVP) -> None:
             "calendar_google_url": cal_links.get("google", ""),
             "calendar_outlook_url": cal_links.get("outlook", ""),
             "calendar_download_url": cal_links.get("download", ""),
+            # Host bez účtu (anonymní registrace) dostane výzvu k
+            # dokončení účtu. Odkaz nenese token — ten přijde až
+            # na vyžádání do schránky.
+            "claim_account_url": _guest_claim_url(rsvp.user),
         },
         recipient_list=[rsvp.user.email],
         attachments=attachments,
     )
+
+
+def _guest_claim_url(user) -> str:
+    if user is None or user.email_verified or not user.is_active:
+        return ""
+    from accounts.emails import guest_claim_start_url
+
+    return guest_claim_start_url(user.email)
 
 
 def send_waitlist_promotion(rsvp: RSVP) -> None:

@@ -3005,8 +3005,9 @@ export const auth = {
     last_name: string;
     phone?: string;
   }) =>
-    // Backend rozlišuje `code: "takeover"` (existující unverified user
-    // z anon RSVP dostává heslo) vs `code: "created"` (nový účet).
+    // Backend rozlišuje `code: "takeover"` (existující neověřený účet
+    // z anon RSVP — heslo se nenastaví, do schránky jde odkaz pro
+    // dokončení účtu) vs `code: "created"` (nový účet).
     // Frontend použije `code` na správnou hlášku, `email` jako
     // fallback zobrazovaný adresátovi.
     apiFetch<{ detail: string; code: "takeover" | "created"; email: string }>(
@@ -3016,6 +3017,41 @@ export const auth = {
         body: JSON.stringify(payload),
       },
     ),
+  /** Dokončení účtu hosta (anonymní registrace na akci): pošle odkaz
+   *  s tokenem do schránky. Vždy 202 (neprozradí, zda e-mail známe). */
+  requestClaimAccount: (email: string) =>
+    apiFetch<{ detail: string }>("/api/auth/claim/request/", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+  /** Náhled pro držitele tokenu: e-mail + komunity z potvrzených
+   *  registrací, do kterých může vstoupit. */
+  previewClaimAccount: (token: string) =>
+    apiFetch<{
+      email: string;
+      first_name: string;
+      communities: Array<{
+        workspace_id: number;
+        workspace_name: string;
+        workspace_slug: string;
+        /** "active" = veřejná komunita, "pending" = žádost ke schválení. */
+        status: "active" | "pending";
+        events: string[];
+      }>;
+    }>("/api/auth/claim/preview/", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+  /** Dokončí účet: heslo + vybrané komunity; backend přihlásí. */
+  claimAccount: (token: string, password: string, joinWorkspaceIds: number[]) =>
+    apiFetch<User & { joined_workspace_ids: number[] }>("/api/auth/claim/", {
+      method: "POST",
+      body: JSON.stringify({
+        token,
+        password,
+        join_workspace_ids: joinWorkspaceIds,
+      }),
+    }),
   verifyEmail: (token: string) =>
     // Backend teď po úspěšném verify uděla auto-login a vrátí User
     // payload (session cookie je set jako side effect). Frontend

@@ -24,7 +24,11 @@ Google: {{ calendar_google_url }}
 Outlook: {{ calendar_outlook_url }}{% if calendar_download_url %}
 Stáhnout .ics (Apple / Google Kalendář v mobilu): {{ calendar_download_url }}{% endif %}{% endif %}
 
-Registraci si můžeš kdykoli zkontrolovat na stránce akce výše.{% if cancel_url %} Pokud nemůžeš dorazit, zruš registraci tímhle odkazem:
+{% if claim_account_url %}Registrace máš zatím bez účtu. S účtem uvidíš svoje akce na jednom místě, nástěnku a diskuzi akce a dostaneš připomenutí. Účet dokončíš během minuty — pošleme ti odkaz pro nastavení hesla:
+
+Vytvořit účet: {{ claim_account_url }}
+
+{% endif %}Registraci si můžeš kdykoli zkontrolovat na stránce akce výše.{% if cancel_url %} Pokud nemůžeš dorazit, zruš registraci tímhle odkazem:
 
 {{ cancel_url }}
 
