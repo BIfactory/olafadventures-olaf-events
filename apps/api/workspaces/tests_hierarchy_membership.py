@@ -276,3 +276,96 @@ class DerivedNotificationTests(Base):
     def test_unpublished_event_sends_nothing(self):
         ev = _event(self.parent, "koncept", status=Event.STATUS_DRAFT)
         self.assertEqual(notify_event_available_in_workspaces(ev, [self.parent.pk]), 0)
+
+
+class MyWorkspacesDerivedTests(Base):
+    URL = "/api/workspaces/mine/"
+
+    def _mine(self, user):
+        r = self.api(user).get(self.URL)
+        self.assertEqual(r.status_code, 200)
+        return r.data
+
+    def _entries(self, user, slug):
+        return [w for w in self._mine(user) if w["slug"] == slug]
+
+    def test_parent_listed_once_as_derived_without_role(self):
+        for u in (self.child_member, self.two_children, self.child_admin):
+            entries = self._entries(u, "rodic")
+            self.assertEqual(len(entries), 1, u.email)
+            e = entries[0]
+            self.assertIsNone(e["my_role"])
+            self.assertTrue(e["my_derived_membership"])
+            self.assertFalse(e["can_share_events"])
+        # Vlastní komunita zůstává se svou rolí.
+        own = self._entries(self.child_admin, "dite")
+        self.assertEqual(len(own), 1)
+        self.assertEqual(own[0]["my_role"], M.ROLE_ADMIN)
+
+    def test_multi_level_lists_all_public_ancestors(self):
+        slugs = {w["slug"] for w in self._mine(self.deep) if w.get("my_derived_membership")}
+        self.assertEqual(slugs, {"dite", "rodic"})
+
+    def test_direct_member_not_duplicated(self):
+        entries = self._entries(self.direct, "rodic")
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["my_role"], M.ROLE_MEMBER)
+        self.assertFalse(entries[0].get("my_derived_membership", False))
+
+    def test_excluded_users_get_no_derived_entry(self):
+        for u in (self.removed_in_parent, self.pending_in_parent, self.removed_in_child,
+                  self.pending_link_member, self.outsider):
+            derived = [w for w in self._entries(u, "rodic") if w.get("my_derived_membership")]
+            self.assertEqual(derived, [], u.email)
+
+    def test_disappears_after_leaving_unless_other_link(self):
+        M.objects.filter(workspace=self.child, user=self.child_member).update(status=M.STATUS_REMOVED)
+        self.assertEqual(self._entries(self.child_member, "rodic"), [])
+        M.objects.filter(workspace=self.child, user=self.two_children).update(status=M.STATUS_REMOVED)
+        self.assertEqual(len(self._entries(self.two_children, "rodic")), 1)
+
+    def test_disappears_after_detaching_child(self):
+        self.child.parent_community = None
+        self.child.parent_link_status = ""
+        self.child.save()
+        self.assertEqual(self._entries(self.child_member, "rodic"), [])
+
+    def test_no_membership_rows_are_created(self):
+        before = M.objects.count()
+        self._mine(self.deep)
+        self.assertEqual(M.objects.count(), before)
+
+
+class NonPublicIntermediateTests(TestCase):
+    """verejna ── (soukroma | neverejna) ── list: mezilehlá neveřejná
+    komunita se odvozeným členstvím nezpřístupní."""
+
+    def test_intermediate_non_public_stays_closed(self):
+        owner = _user("vlastnik")
+        for vis in (Workspace.VISIBILITY_PRIVATE, Workspace.VISIBILITY_UNLISTED):
+            top = _ws(f"verejna-{vis}", owner)
+            mid = _ws(f"stredni-{vis}", owner, parent=top, visibility=vis)
+            leaf = _ws(f"list-{vis}", owner, parent=mid)
+            u = _user(f"clen-listu-{vis}")
+            _member(leaf, u)
+            c = APIClient()
+            c.force_authenticate(u)
+
+            self.assertTrue(is_derived_member(u, top))
+            self.assertFalse(is_derived_member(u, mid))
+            self.assertNotIn(u.pk, derived_member_ids(mid))
+            slugs = {w["slug"] for w in c.get("/api/workspaces/mine/").data}
+            self.assertIn(top.slug, slugs)
+            self.assertNotIn(mid.slug, slugs)
+            r = c.get(f"/api/workspaces/{mid.slug}/detail/")
+            if vis == Workspace.VISIBILITY_PRIVATE:
+                self.assertEqual(r.status_code, 404)
+            else:
+                self.assertIsNone(r.data["my_role"])
+                self.assertFalse(r.data["my_derived_membership"])
+            self.assertEqual(
+                c.get(f"/api/discussions/workspace/{mid.slug}/topics/").status_code, 403
+            )
+            ev = _event(mid, f"akce-{vis}")
+            notify_event_available_in_workspaces(ev, [mid.pk])
+            self.assertNotIn(u.pk, _notified(ev))

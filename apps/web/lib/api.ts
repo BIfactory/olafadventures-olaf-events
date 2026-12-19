@@ -270,7 +270,7 @@ export interface Workspace {
   created_at: string;
   /** Present on /workspaces/mine/ + /workspaces/{slug}/detail/ for auth'd members. */
   my_role?: "owner" | "admin" | "member" | null;
-  /** /workspaces/{slug}/detail/: odvozené členství přes podřízenou komunitu
+  /** /workspaces/mine/ + /workspaces/{slug}/detail/: odvozené členství přes podřízenou komunitu
    *  (členský přístup, bez role a bez správy). */
   my_derived_membership?: boolean;
   /** Present on /workspaces/{slug}/detail/. */

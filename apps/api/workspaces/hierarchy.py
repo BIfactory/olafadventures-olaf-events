@@ -19,7 +19,7 @@ Pravidla:
 """
 from __future__ import annotations
 
-from .crm_hierarchy import active_descendant_ids
+from .crm_hierarchy import MAX_DEPTH, active_descendant_ids
 from .models import Workspace, WorkspaceMember
 
 
@@ -63,3 +63,46 @@ def is_derived_member(user, workspace: Workspace) -> bool:
         user=user,
         status=WorkspaceMember.STATUS_ACTIVE,
     ).exists()
+
+
+def derived_workspaces_for_user(user) -> list[Workspace]:
+    """Veřejné nadřazené komunity, kde má ``user`` odvozené členství.
+
+    Stoupá od komunit, kde je uživatel aktivním členem, přes aktivní
+    vazby nahoru (všechny úrovně). Mezilehlé neveřejné a soukromé
+    komunity se jen překračují — samy se nevracejí. Komunity, kde má
+    uživatel vlastní záznam (jakýkoli stav), se vynechávají.
+    """
+    if not user or not user.is_authenticated:
+        return []
+    own = set(
+        WorkspaceMember.objects.filter(user=user).values_list("workspace_id", flat=True)
+    )
+    start = list(
+        Workspace.objects.filter(
+            members__user=user, members__status=WorkspaceMember.STATUS_ACTIVE
+        ).select_related("parent_community")
+    )
+    found: dict[int, Workspace] = {}
+    for ws in start:
+        seen = {ws.pk}
+        cur = ws
+        depth = 0
+        while (
+            cur.parent_community_id
+            and cur.parent_link_status == Workspace.PARENT_LINK_ACTIVE
+            and depth < MAX_DEPTH
+        ):
+            parent = cur.parent_community
+            if parent.pk in seen:
+                break
+            seen.add(parent.pk)
+            if (
+                _eligible(parent)
+                and not parent.is_personal
+                and parent.pk not in own
+            ):
+                found[parent.pk] = parent
+            cur = parent
+            depth += 1
+    return sorted(found.values(), key=lambda w: w.name)
