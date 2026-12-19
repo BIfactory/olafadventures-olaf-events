@@ -738,6 +738,10 @@ export interface TopicWritePayload {
   pinned?: boolean;
 }
 
+/** Viditelnost odkazu akce: interní (organizátoři), pro účastníky
+ *  (aktivní registrace), veřejný (kdokoli, i bez přihlášení). */
+export type EventLinkVisibility = "internal" | "participants" | "public";
+
 export type TodoItem =
   | {
       kind: "payment";
@@ -2262,13 +2266,15 @@ export const events = {
       `/api/events/${workspaceSlug}/references/`,
     ),
   /** Externí odkazy k akci (Google Sheet, Notion, mapa, ...). GET
-   *  vrátí anonu jen `is_public=True`, owner/co-creator všechno. */
+   *  vrací podle `visibility`: owner/co-creator vše, účastník s aktivní
+   *  registrací „participants" + „public", ostatní jen „public". */
   listLinks: (workspaceSlug: string, eventSlug: string) =>
     apiFetch<
       Array<{
         id: number;
         title: string;
         url: string;
+        visibility: EventLinkVisibility;
         is_public: boolean;
         sort_order: number;
         created_at: string;
@@ -2278,12 +2284,13 @@ export const events = {
   createLink: (
     workspaceSlug: string,
     eventSlug: string,
-    payload: { title: string; url: string; is_public: boolean; sort_order?: number },
+    payload: { title: string; url: string; visibility: EventLinkVisibility; sort_order?: number },
   ) =>
     apiFetch<{
       id: number;
       title: string;
       url: string;
+      visibility: EventLinkVisibility;
       is_public: boolean;
       sort_order: number;
       created_at: string;
@@ -2296,12 +2303,13 @@ export const events = {
     workspaceSlug: string,
     eventSlug: string,
     linkId: number,
-    payload: Partial<{ title: string; url: string; is_public: boolean; sort_order: number }>,
+    payload: Partial<{ title: string; url: string; visibility: EventLinkVisibility; sort_order: number }>,
   ) =>
     apiFetch<{
       id: number;
       title: string;
       url: string;
+      visibility: EventLinkVisibility;
       is_public: boolean;
       sort_order: number;
       created_at: string;

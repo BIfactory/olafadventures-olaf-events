@@ -4348,16 +4348,34 @@ def my_tasks(request: Request) -> Response:
 # ------------------------------------------------------------------ links
 
 
+# Registrace, které dávají přístup k odkazům „pro účastníky". Zrušená,
+# odmítnutá a čekající na schválení (organizátor ji může zamítnout)
+# přístup nedávají.
+LINK_PARTICIPANT_STATUSES = (
+    RSVP.STATUS_YES,
+    RSVP.STATUS_MAYBE,
+    RSVP.STATUS_WAITLIST,
+)
+
+
+def _is_link_participant(user, event) -> bool:
+    if not user or not user.is_authenticated:
+        return False
+    return RSVP.objects.filter(
+        event=event, user=user, status__in=LINK_PARTICIPANT_STATUSES
+    ).exists()
+
+
 @api_view(["GET", "POST"])
 @permission_classes([AllowAny])
 def event_links(
     request: Request, workspace_slug: str, event_slug: str
 ) -> Response:
-    """GET vrátí odkazy — pro anon jen `is_public=True`, pro owner/co-
-    creator všechny (interní + veřejné). POST vytvoří nový odkaz;
-    owner-only. Krátkodobě dvouúčelový endpoint (list pro obě publika),
-    aby veřejná landing stránka a admin cockpit sdíleli jeden GET a
-    frontend nemusel řešit dva různé URL."""
+    """GET vrátí odkazy podle `visibility` a vztahu k akci:
+    - owner / co-creator: všechny,
+    - účastník s aktivní registrací: `participants` + `public`,
+    - kdokoli jiný (i anon): jen `public`.
+    POST vytvoří nový odkaz; owner-only."""
     event = _load_published_event(workspace_slug, event_slug)
     if event is None:
         return Response(status=status.HTTP_404_NOT_FOUND)
@@ -4367,7 +4385,10 @@ def event_links(
     if request.method == "GET":
         qs = EventLink.objects.filter(event=event).order_by("sort_order", "id")
         if not is_manager:
-            qs = qs.filter(is_public=True)
+            allowed = [EventLink.VISIBILITY_PUBLIC]
+            if _is_link_participant(request.user, event):
+                allowed.append(EventLink.VISIBILITY_PARTICIPANTS)
+            qs = qs.filter(visibility__in=allowed)
         from .serializers import EventLinkSerializer
 
         return Response(EventLinkSerializer(qs, many=True).data)

@@ -111,9 +111,9 @@ export default function MyEventPage({ params }: Props) {
         } catch {
           // ignore
         }
-        // Externí odkazy — anon uvidí jen `is_public=True`, owner
-        // všechny. Volitelné; když endpoint chybí (starší backend),
-        // prostě žádné linky.
+        // Externí odkazy — backend vrací podle viditelnosti (veřejné,
+        // pro účastníky s aktivní registrací, interní jen správcům).
+        // Volitelné; když endpoint chybí (starší backend), žádné linky.
         try {
           const list = await events.listLinks(wsSlug, eventSlug);
           if (!cancelled) setLinks(list);

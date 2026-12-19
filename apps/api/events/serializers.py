@@ -1098,7 +1098,14 @@ class EventCostingSerializer(serializers.ModelSerializer):
 
 
 class EventLinkSerializer(serializers.ModelSerializer):
-    """Externí odkaz svázaný s akcí (Google Sheet, Notion, mapa, ...)."""
+    """Externí odkaz svázaný s akcí (Google Sheet, Notion, mapa, ...).
+
+    Viditelnost se nastavuje přes `visibility`. Starší klient, který
+    posílá jen `is_public`, dál funguje: true → public, false → internal.
+    `is_public` se ve výstupu vrací odvozený.
+    """
+
+    is_public = serializers.BooleanField(required=False)
 
     class Meta:
         model = EventLink
@@ -1106,12 +1113,23 @@ class EventLinkSerializer(serializers.ModelSerializer):
             "id",
             "title",
             "url",
+            "visibility",
             "is_public",
             "sort_order",
             "created_at",
             "updated_at",
         )
         read_only_fields = ("id", "created_at", "updated_at")
+
+    def validate(self, attrs):
+        legacy = attrs.pop("is_public", None)
+        if "visibility" not in attrs and legacy is not None:
+            attrs["visibility"] = (
+                EventLink.VISIBILITY_PUBLIC
+                if legacy
+                else EventLink.VISIBILITY_INTERNAL
+            )
+        return attrs
 
 
 class EventFeedbackSerializer(serializers.ModelSerializer):
