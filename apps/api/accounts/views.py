@@ -296,6 +296,23 @@ def verify_email(request: Request) -> Response:
             status=status.HTTP_400_BAD_REQUEST,
         )
 
+    # Účet bez hesla (host z registrace na akci) se dokončuje přes
+    # `claim_account`, kde si nastaví heslo. Prosté ověření by z něj
+    # udělalo ověřený účet bez hesla, který už dokončit nejde.
+    # Token nespotřebujeme, aby fungoval na /dokoncit-ucet/<token>.
+    if not token.user.has_usable_password():
+        return Response(
+            {
+                "detail": (
+                    "Tenhle odkaz slouží k dokončení účtu. Otevři odkaz "
+                    "z e-mailu „Dokonči svůj účet“, nebo si nový vyžádej "
+                    "na stránce Dokončit účet."
+                ),
+                "code": "claim_required",
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
     token.user.email_verified = True
     token.user.save(update_fields=["email_verified"])
     token.mark_used()

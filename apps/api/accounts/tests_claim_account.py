@@ -278,10 +278,29 @@ class TakeoverProtectionTests(ClaimBase):
                                     format="json").status_code, 200)
 
     def test_plain_verify_creates_no_memberships(self) -> None:
+        # Host s heslem (např. starší převzatý účet) — prosté ověření
+        # e-mailu členství nezakládá (D-1 se nezhoršuje).
+        self.guest.set_password(PASSWORD)
+        self.guest.save()
         r = self.client.post(reverse("accounts:verify"), {"token": self._token()}, format="json")
         self.assertEqual(r.status_code, 200)
         self.assertEqual(list(M.objects.filter(user=self.guest).values_list("status", flat=True)),
                          [M.STATUS_REMOVED])
+
+    def test_plain_verify_refuses_guest_without_password(self) -> None:
+        # Token z e-mailu pro dokončení účtu vložený do /verify nesmí
+        # udělat ověřený účet bez hesla; token zůstane použitelný.
+        token = self._token()
+        r = self.client.post(reverse("accounts:verify"), {"token": token}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.data["code"], "claim_required")
+        self.guest.refresh_from_db()
+        self.assertFalse(self.guest.email_verified)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertEqual(self._claim(token, ids=[]).status_code, 200)
+        self.guest.refresh_from_db()
+        self.assertTrue(self.guest.email_verified)
+        self.assertTrue(self.guest.has_usable_password())
 
 
 class ResendForGuestTests(ClaimBase):
