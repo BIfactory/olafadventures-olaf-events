@@ -1,3 +1,4 @@
+import type { EventType } from "./event-types";
 import type { EventBlock, OrganizerLookupEntry } from "./event-blocks";
 
 const API_URL =
@@ -384,6 +385,8 @@ export interface Event extends EventSummary {
   /** 2026-09-11: pole pro veřejné API v2 (externí konzumenty jako
    *  olafadventures.cz web). Prázdné = nezveřejněno. */
   difficulty: "" | "light" | "moderate" | "hard" | "extreme";
+  /** Typ akce (C8); "" = Neurčeno. */
+  event_type: EventType;
   /** ISO 8601. Null = registrace otevřená hned po publish. */
   registration_opens_at: string | null;
   /** ISO 8601. Null = otevřená až do začátku akce. */
@@ -464,6 +467,8 @@ export interface EventFeedback {
   event_slug: string;
   event_public_id: string;
   workspace_slug: string;
+  /** Typ akce (C8); "" = Neurčeno. */
+  event_type: EventType;
 }
 
 export interface RiskChecklistItem {
@@ -2146,6 +2151,8 @@ export interface EventWritePayload {
   requires_approval?: boolean;
   /** Náročnost — používá veřejné API pro externí konzumenty. */
   difficulty?: "" | "light" | "moderate" | "hard" | "extreme";
+  /** Typ akce (C8); "" = Neurčeno. */
+  event_type?: EventType;
   /** ISO 8601 nebo null. */
   registration_opens_at?: string | null;
   /** ISO 8601 nebo null. */

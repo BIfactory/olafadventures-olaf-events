@@ -6,6 +6,7 @@ import { useEffect } from "react";
 
 import { Alert } from "@/components/ui/card";
 import { ApiError, type EventFeedback, events } from "@/lib/api";
+import { EVENT_TYPE_OPTIONS, EVENT_TYPE_UNSET_LABEL } from "@/lib/event-types";
 
 type FilterState = {
   publicOnly: boolean;
@@ -13,13 +14,18 @@ type FilterState = {
   query: string;
   /** Klíč akce `${workspace_slug}/${event_slug}`; "" = všechny akce. */
   eventKey: string;
+  /** Typ akce; "" = všechny typy, UNSET_TYPE = Neurčeno. */
+  eventType: string;
 };
+
+const UNSET_TYPE = "__neurceno__";
 
 const EMPTY_FILTER: FilterState = {
   publicOnly: false,
   minRating: 1,
   query: "",
   eventKey: "",
+  eventType: "",
 };
 
 const eventKeyOf = (r: EventFeedback) => `${r.workspace_slug}/${r.event_slug}`;
@@ -58,6 +64,7 @@ export default function ReferencesPage() {
     const q = filter.query.trim().toLowerCase();
     return rows.filter((r) => {
       if (filter.eventKey && eventKeyOf(r) !== filter.eventKey) return false;
+      if (filter.eventType && (r.event_type || UNSET_TYPE) !== filter.eventType) return false;
       if (filter.publicOnly && !r.is_public) return false;
       if (r.rating < filter.minRating) return false;
       if (q) {
@@ -91,11 +98,31 @@ export default function ReferencesPage() {
       .sort((a, b) => a.label.localeCompare(b.label, "cs"));
   }, [rows]);
 
+  // Typy akcí, které se v referencích vyskytují (v pořadí číselníku),
+  // „Neurčeno“ na konci.
+  const typeOptions = useMemo(() => {
+    if (!rows) return [];
+    const counts = new Map<string, number>();
+    for (const r of rows) {
+      const k = r.event_type || UNSET_TYPE;
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+    const opts = EVENT_TYPE_OPTIONS.filter((o) => counts.has(o.value)).map((o) => ({
+      value: o.value as string,
+      label: `${o.label} · ${counts.get(o.value)}`,
+    }));
+    if (counts.has(UNSET_TYPE)) {
+      opts.push({ value: UNSET_TYPE, label: `${EVENT_TYPE_UNSET_LABEL} · ${counts.get(UNSET_TYPE)}` });
+    }
+    return opts;
+  }, [rows]);
+
   const filterActive =
     filter.query.trim() !== "" ||
     filter.minRating !== EMPTY_FILTER.minRating ||
     filter.publicOnly ||
-    filter.eventKey !== "";
+    filter.eventKey !== "" ||
+    filter.eventType !== "";
 
   async function togglePublish(row: EventFeedback) {
     if (busyIds.has(row.id)) return;
@@ -193,6 +220,22 @@ export default function ReferencesPage() {
               <option value="">Všechny akce</option>
               {eventOptions.map((o) => (
                 <option key={o.key} value={o.key}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex min-w-0 max-w-full items-center gap-2">
+            <span className="shrink-0 text-ink-500">Typ:</span>
+            <select
+              value={filter.eventType}
+              onChange={(e) => setFilter({ ...filter, eventType: e.target.value })}
+              aria-label="Filtr podle typu akce"
+              className="min-w-0 max-w-full truncate rounded-md border border-border bg-surface px-2 py-1.5 text-sm sm:max-w-xs"
+            >
+              <option value="">Všechny typy</option>
+              {typeOptions.map((o) => (
+                <option key={o.value} value={o.value}>
                   {o.label}
                 </option>
               ))}

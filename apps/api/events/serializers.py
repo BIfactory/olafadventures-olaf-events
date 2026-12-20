@@ -219,6 +219,7 @@ class EventPublicSerializer(serializers.ModelSerializer):
             "status",
             "requires_approval",
             "difficulty",
+            "event_type",
             "registration_opens_at",
             "registration_closes_at",
             "community_slugs",
@@ -748,6 +749,7 @@ class EventWriteSerializer(serializers.ModelSerializer):
             "status",
             "requires_approval",
             "difficulty",
+            "event_type",
             "registration_opens_at",
             "registration_closes_at",
             "community_slugs",
@@ -1143,6 +1145,9 @@ class EventFeedbackSerializer(serializers.ModelSerializer):
     workspace_slug = serializers.CharField(
         source="event.workspace.slug", read_only=True
     )
+    event_type = serializers.CharField(
+        source="event.event_type", read_only=True
+    )
     public_display_name = serializers.CharField(read_only=True)
 
     class Meta:
@@ -1163,6 +1168,7 @@ class EventFeedbackSerializer(serializers.ModelSerializer):
             "event_slug",
             "event_public_id",
             "workspace_slug",
+            "event_type",
         )
         read_only_fields = fields
 

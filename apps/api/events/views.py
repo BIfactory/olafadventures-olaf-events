@@ -1435,6 +1435,7 @@ def duplicate_event(
         visibility=event.visibility,
         status=Event.STATUS_DRAFT,
         requires_approval=event.requires_approval,
+        event_type=event.event_type,
         cancellation_reason="",
         blocks=list(event.blocks or []),
         enabled_questionnaire_sections=list(

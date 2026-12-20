@@ -7,6 +7,11 @@ import { Alert, Card, CardSection } from "@/components/ui/card";
 import { DateTimeField } from "@/components/ui/date-time-field";
 import { Field, Input } from "@/components/ui/field";
 import {
+  EVENT_TYPE_OPTIONS,
+  EVENT_TYPE_UNSET_LABEL,
+  type EventType,
+} from "@/lib/event-types";
+import {
   ApiError,
   type BillingProfile,
   type ContractTemplate,
@@ -159,6 +164,9 @@ export function EventForm({
   const [difficulty, setDifficulty] = useState<
     "" | "light" | "moderate" | "hard" | "extreme"
   >(initial?.difficulty ?? "");
+  const [eventType, setEventType] = useState<EventType>(
+    initial?.event_type ?? "",
+  );
   // datetime-local input formát je "YYYY-MM-DDTHH:MM" (bez sekund a Z);
   // převádíme z ISO při načtení, na ISO při submitu.
   const [registrationOpensAt, setRegistrationOpensAt] = useState(
@@ -360,6 +368,7 @@ export function EventForm({
         require_phone_on_rsvp: requirePhoneOnRsvp,
         requires_approval: requiresApproval,
         difficulty: difficulty || "",
+        event_type: eventType,
         registration_opens_at: registrationOpensAt
           ? fromLocalInput(registrationOpensAt)
           : null,
@@ -504,6 +513,26 @@ export function EventForm({
                 onChange={setEndsAt}
               />
             </Field>
+            <Field
+              label="Typ akce"
+              htmlFor="event_type"
+              hint="Podle typu si pak můžeš filtrovat reference."
+            >
+              <select
+                id="event_type"
+                value={eventType}
+                onChange={(e) => setEventType(e.target.value as EventType)}
+                className="h-11 rounded-md border border-border bg-surface px-3 text-sm focus-ring"
+              >
+                <option value="">{EVENT_TYPE_UNSET_LABEL}</option>
+                {EVENT_TYPE_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <div className="hidden sm:block" />
             {/* Timezone is fixed to Europe/Prague for V1 — owners didn't
                 know what to put here and the field added friction. The
                 state is still tracked behind the scenes so existing

@@ -184,6 +184,33 @@ class Event(TenantScopedModel):
         default="",
         help_text="Náročnost — používá veřejné API a externí weby.",
     )
+
+    # Typ akce (C8) — pevný výčet pro filtrování referencí. Prázdná
+    # hodnota = „Neurčeno“; stávající akce se automaticky nekategorizují.
+    # Jiný údaj než náročnost nebo komunita.
+    EVENT_TYPE_TRIP = "trip"
+    EVENT_TYPE_TRAINING = "training"
+    EVENT_TYPE_TREK = "trek"
+    EVENT_TYPE_CAMP = "camp"
+    EVENT_TYPE_COURSE = "course"
+    EVENT_TYPE_RACE = "race"
+    EVENT_TYPE_OTHER = "other"
+    EVENT_TYPE_CHOICES = [
+        (EVENT_TYPE_TRIP, "Výlet / túra"),
+        (EVENT_TYPE_TRAINING, "Společný trénink / výběh"),
+        (EVENT_TYPE_TREK, "Vícedenní trek / expedice"),
+        (EVENT_TYPE_CAMP, "Pobyt / kemp"),
+        (EVENT_TYPE_COURSE, "Kurz / workshop"),
+        (EVENT_TYPE_RACE, "Závod"),
+        (EVENT_TYPE_OTHER, "Jiné"),
+    ]
+    event_type = models.CharField(
+        max_length=20,
+        choices=EVENT_TYPE_CHOICES,
+        blank=True,
+        default="",
+        help_text="Typ akce; prázdné = Neurčeno.",
+    )
     registration_opens_at = models.DateTimeField(
         null=True,
         blank=True,
