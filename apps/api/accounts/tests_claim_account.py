@@ -11,7 +11,7 @@ Pokrývá:
   pravidel auto-členství (veřejná → aktivní, neveřejná / soukromá →
   žádost), bez duplicit a bez obnovy odebraných záznamů,
 - převzetí účtu přes signup už heslo nenastaví,
-- běžné ověření e-mailu členství nezakládá (nález D-1 se nezhoršuje).
+- běžné ověření e-mailu členství nezakládá.
 """
 from __future__ import annotations
 
@@ -279,7 +279,7 @@ class TakeoverProtectionTests(ClaimBase):
 
     def test_plain_verify_creates_no_memberships(self) -> None:
         # Host s heslem (např. starší převzatý účet) — prosté ověření
-        # e-mailu členství nezakládá (D-1 se nezhoršuje).
+        # e-mailu členství nezakládá.
         self.guest.set_password(PASSWORD)
         self.guest.save()
         r = self.client.post(reverse("accounts:verify"), {"token": self._token()}, format="json")
