@@ -3094,10 +3094,15 @@ export const auth = {
     // Backend teď po úspěšném verify uděla auto-login a vrátí User
     // payload (session cookie je set jako side effect). Frontend
     // /verify-email/[token] page pak přesměruje do dashboardu.
-    apiFetch<User>("/api/auth/verify/", {
-      method: "POST",
-      body: JSON.stringify({ token }),
-    }),
+    // Opakované otevření už použitého odkazu u ověřeného účtu vrací
+    // `code: "already_verified"` bez přihlášení.
+    apiFetch<User | { detail: string; code: "already_verified" }>(
+      "/api/auth/verify/",
+      {
+        method: "POST",
+        body: JSON.stringify({ token }),
+      },
+    ),
   resendVerification: (email: string) =>
     apiFetch<{ detail: string }>("/api/auth/verify/resend/", {
       method: "POST",

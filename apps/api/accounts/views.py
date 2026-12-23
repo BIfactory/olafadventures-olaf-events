@@ -1,4 +1,5 @@
 from django.contrib.auth import authenticate, login, logout
+from django.db import transaction
 from django.middleware.csrf import get_token
 from rest_framework import status
 from rest_framework.decorators import (
@@ -276,55 +277,102 @@ def resend_verification(request: Request) -> Response:
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def verify_email(request: Request) -> Response:
-    """Confirm an email verification token. PRD §4.1."""
+    """Confirm an email verification token. PRD §4.1.
+
+    Token je jednorázový. Druhé použití už použitého tokenu (dvojklik,
+    druhá záložka, poštovní skener, který odkaz otevřel dřív) u účtu,
+    který je už ověřený, vrací `already_verified` bez přihlášení —
+    uživatel tak místo matoucí chyby vidí, že je hotovo, a přihlásí se
+    sám. Řádek tokenu zamykáme, aby souběžné požadavky přihlásily
+    nejvýš jednou.
+    """
     serializer = VerifyEmailSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
 
-    try:
-        token = EmailVerificationToken.objects.select_related("user").get(
-            token=serializer.validated_data["token"]
+    with transaction.atomic():
+        token = (
+            EmailVerificationToken.objects.select_for_update()
+            .filter(token=serializer.validated_data["token"])
+            .first()
         )
-    except EmailVerificationToken.DoesNotExist:
-        return Response(
-            {"detail": "Invalid or expired verification link."},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        if token is None:
+            return Response(
+                {
+                    "detail": (
+                        "Odkaz pro ověření e-mailu není platný. "
+                        "Nech si poslat nový."
+                    ),
+                    "code": "invalid",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
-    if not token.is_usable:
-        return Response(
-            {"detail": "Invalid or expired verification link."},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        # Uživatele čteme až po získání zámku: souběžný požadavek mohl
+        # mezitím účet ověřit a join by vrátil zastaralý stav.
+        user = User.objects.get(pk=token.user_id)
+        if user.email_verified:
+            # Už ověřeno (tímto nebo jiným odkazem). Nepřihlašujeme —
+            # opakovaně otevřený nebo uniklý odkaz nesmí dát session.
+            if token.used_at is None:
+                token.mark_used()
+            return Response(
+                {
+                    "detail": "E-mail je už ověřený. Můžeš se přihlásit.",
+                    "code": "already_verified",
+                },
+                status=status.HTTP_200_OK,
+            )
 
-    # Účet bez hesla (host z registrace na akci) se dokončuje přes
-    # `claim_account`, kde si nastaví heslo. Prosté ověření by z něj
-    # udělalo ověřený účet bez hesla, který už dokončit nejde.
-    # Token nespotřebujeme, aby fungoval na /dokoncit-ucet/<token>.
-    if not token.user.has_usable_password():
-        return Response(
-            {
-                "detail": (
-                    "Tenhle odkaz slouží k dokončení účtu. Otevři odkaz "
-                    "z e-mailu „Dokonči svůj účet“, nebo si nový vyžádej "
-                    "na stránce Dokončit účet."
-                ),
-                "code": "claim_required",
-            },
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        if token.used_at is not None:
+            return Response(
+                {
+                    "detail": (
+                        "Odkaz pro ověření e-mailu už byl použitý. "
+                        "Nech si poslat nový."
+                    ),
+                    "code": "invalid",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if token.is_expired:
+            return Response(
+                {
+                    "detail": (
+                        "Platnost odkazu pro ověření e-mailu vypršela. "
+                        "Nech si poslat nový."
+                    ),
+                    "code": "expired",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
-    token.user.email_verified = True
-    token.user.save(update_fields=["email_verified"])
-    token.mark_used()
+        # Účet bez hesla (host z registrace na akci) se dokončuje přes
+        # `claim_account`, kde si nastaví heslo. Prosté ověření by z něj
+        # udělalo ověřený účet bez hesla, který už dokončit nejde.
+        # Token nespotřebujeme, aby fungoval na /dokoncit-ucet/<token>.
+        if not user.has_usable_password():
+            return Response(
+                {
+                    "detail": (
+                        "Tenhle odkaz slouží k dokončení účtu. Otevři odkaz "
+                        "z e-mailu „Dokonči svůj účet“, nebo si nový vyžádej "
+                        "na stránce Dokončit účet."
+                    ),
+                    "code": "claim_required",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        user.email_verified = True
+        user.save(update_fields=["email_verified"])
+        token.mark_used()
 
     # Auto-login: user právě prokázal, že vlastní e-mailovou adresu,
     # takže mu rovnou dáme session. Odstraní zbytečný krok „a teď se
     # přihlas heslem, které jsi před chvílí zadal". User report
     # 2026-09-11.
-    login(request, token.user)
-    return Response(
-        UserSerializer(token.user, context={"request": request}).data
-    )
+    login(request, user)
+    return Response(UserSerializer(user, context={"request": request}).data)
 
 
 @api_view(["POST"])
