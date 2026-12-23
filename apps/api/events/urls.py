@@ -194,6 +194,11 @@ urlpatterns = [
         name="rsvp-duplicate-dismiss",
     ),
     path(
+        "<slug:workspace_slug>/<slug:event_slug>/rsvp/requirements/",
+        views.my_rsvp_requirements,
+        name="rsvp-requirements",
+    ),
+    path(
         "<slug:workspace_slug>/<slug:event_slug>/rsvp/payment/",
         views.my_rsvp_payment,
         name="rsvp-payment",

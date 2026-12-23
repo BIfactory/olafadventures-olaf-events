@@ -6,6 +6,7 @@ import { use, useEffect, useState } from "react";
 
 import { DiscussionWall } from "@/components/discussion-wall";
 import { PaymentInstructionsPanel } from "@/components/payment-instructions-panel";
+import { RegistrationRequirementsCard } from "@/components/registration-requirements";
 import { RequiredDocsPanel } from "@/components/required-docs-panel";
 import { Alert } from "@/components/ui/card";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -58,8 +59,9 @@ const REG_SUBTABS_FROM_HASH: Record<string, RegSubTab> = {
  *
  * Two tabs:
  *   - Nástěnka — event-wide discussion wall (community side)
- *   - Moje rezervace — personal: status, platba (QR), required documents,
- *     invoice + PDF, zrušit registraci
+ *   - Moje registrace — personal: status, přehled požadavků (smlouva,
+ *     dokumenty, platba), platba (QR), dokumenty, faktura + PDF,
+ *     zrušit registraci
  *
  * The split keeps the social feed and the personal admin out of each
  * other's way: scrolling the wall doesn't bury the QR code, and
@@ -111,9 +113,9 @@ export default function MyEventPage({ params }: Props) {
         } catch {
           // ignore
         }
-        // Externí odkazy — anon uvidí jen `is_public=True`, owner
-        // všechny. Volitelné; když endpoint chybí (starší backend),
-        // prostě žádné linky.
+        // Externí odkazy — backend vrací podle viditelnosti (veřejné,
+        // pro účastníky s aktivní registrací, interní jen správcům).
+        // Volitelné; když endpoint chybí (starší backend), žádné linky.
         try {
           const list = await events.listLinks(wsSlug, eventSlug);
           if (!cancelled) setLinks(list);
@@ -497,7 +499,7 @@ function TabBar({
       <TabButton
         active={tab === "registrace"}
         onClick={() => onChange("registrace")}
-        label="Registrace"
+        label="Moje registrace"
       />
       {hasGear && (
         <TabButton
@@ -634,6 +636,19 @@ function MyReservationPanel({
       : (availableTabs[0] ?? "platba");
   const [subTab, setSubTab] = useState<RegSubTab>(subTabResolved);
   const anyTabVisible = availableTabs.length > 0;
+  // Po nahrání / smazání dokumentu obnovíme i přehled požadavků.
+  const [reqReload, setReqReload] = useState(0);
+
+  function goToSection(target: "platba" | "dokumenty") {
+    if (!availableTabs.includes(target)) return;
+    setSubTab(target);
+    // Na mobilu je sekce pod přehledem — posuneme k ní.
+    requestAnimationFrame(() =>
+      document
+        .getElementById("registrace-sekce")
+        ?.scrollIntoView({ block: "start", behavior: "smooth" }),
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -643,7 +658,7 @@ function MyReservationPanel({
         </p>
         <h2 className="text-xl font-semibold text-ink-900">Moje registrace</h2>
         <p className="text-sm text-ink-500">
-          Přehled tvé přihlášky
+          Přehled tvé přihlášky, co je potřeba splnit
           {platbaAvailable && ", pokyny k platbě"}
           {docsAvailable && ", požadované dokumenty"}
           {fakturaAvailable && " a faktura"}.
@@ -703,6 +718,18 @@ function MyReservationPanel({
         </div>
       )}
 
+      {my && (
+        <RegistrationRequirementsCard
+          workspaceSlug={wsSlug}
+          eventSlug={eventSlug}
+          reloadKey={reqReload}
+          onGoTo={goToSection}
+        />
+      )}
+
+      {anyTabVisible && (
+        <div id="registrace-sekce" className="scroll-mt-24" />
+      )}
       {anyTabVisible && (
         <RegSubTabs
           active={subTab}
@@ -721,7 +748,11 @@ function MyReservationPanel({
       )}
 
       {subTab === "dokumenty" && docsAvailable && (
-        <RequiredDocsPanel workspaceSlug={wsSlug} eventSlug={eventSlug} />
+        <RequiredDocsPanel
+          workspaceSlug={wsSlug}
+          eventSlug={eventSlug}
+          onChange={() => setReqReload((n) => n + 1)}
+        />
       )}
 
       {subTab === "faktura" && invoice && (

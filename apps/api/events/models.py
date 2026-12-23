@@ -184,6 +184,33 @@ class Event(TenantScopedModel):
         default="",
         help_text="Náročnost — používá veřejné API a externí weby.",
     )
+
+    # Typ akce (C8) — pevný výčet pro filtrování referencí. Prázdná
+    # hodnota = „Neurčeno“; stávající akce se automaticky nekategorizují.
+    # Jiný údaj než náročnost nebo komunita.
+    EVENT_TYPE_TRIP = "trip"
+    EVENT_TYPE_TRAINING = "training"
+    EVENT_TYPE_TREK = "trek"
+    EVENT_TYPE_CAMP = "camp"
+    EVENT_TYPE_COURSE = "course"
+    EVENT_TYPE_RACE = "race"
+    EVENT_TYPE_OTHER = "other"
+    EVENT_TYPE_CHOICES = [
+        (EVENT_TYPE_TRIP, "Výlet / túra"),
+        (EVENT_TYPE_TRAINING, "Společný trénink / výběh"),
+        (EVENT_TYPE_TREK, "Vícedenní trek / expedice"),
+        (EVENT_TYPE_CAMP, "Pobyt / kemp"),
+        (EVENT_TYPE_COURSE, "Kurz / workshop"),
+        (EVENT_TYPE_RACE, "Závod"),
+        (EVENT_TYPE_OTHER, "Jiné"),
+    ]
+    event_type = models.CharField(
+        max_length=20,
+        choices=EVENT_TYPE_CHOICES,
+        blank=True,
+        default="",
+        help_text="Typ akce; prázdné = Neurčeno.",
+    )
     registration_opens_at = models.DateTimeField(
         null=True,
         blank=True,
@@ -1425,12 +1452,16 @@ class EventLink(models.Model):
     """Externí odkaz svázaný s akcí — Google Sheet, Google Doc, Notion,
     mapa, cokoli, s čím organizátor a účastníci pracují mimo aplikaci.
 
-    Dva typy podle `is_public`:
-    - `False` (default) — vidí jen organizátor a spolutvůrci v `/tvurce/*`.
-      Interní pracovní odkazy (bookkeeping sheet, checklist doc, ...).
-    - `True` — zobrazí se i účastníkům na veřejné stránce akce v tabu
-      „Odkazy". Vhodné pro veřejný Google Doc s programem, foto galerii
-      po akci, atd.
+    Tři úrovně podle `visibility`:
+    - `internal` (default) — vidí jen organizátor a spolutvůrci v
+      `/tvurce/*`. Interní pracovní odkazy (bookkeeping sheet, ...).
+    - `participants` — navíc účastníci s aktivní registrací (potvrzeno,
+      možná, náhradník). Např. sdílený Google Sheet s rozpisem aut.
+    - `public` — kdokoli, i bez přihlášení. Veřejný program, foto
+      galerie po akci, atd.
+
+    `is_public` zůstává kvůli zpětné kompatibilitě a je vždy odvozený:
+    `is_public == (visibility == "public")`.
 
     Bez cascade delete na `created_by` — když spolutvůrce odejde,
     odkaz zůstává (patří akci, ne uživateli).
@@ -1441,10 +1472,24 @@ class EventLink(models.Model):
     )
     title = models.CharField(max_length=200)
     url = models.URLField(max_length=2000)
+    VISIBILITY_INTERNAL = "internal"
+    VISIBILITY_PARTICIPANTS = "participants"
+    VISIBILITY_PUBLIC = "public"
+    VISIBILITY_CHOICES = [
+        (VISIBILITY_INTERNAL, "Interní"),
+        (VISIBILITY_PARTICIPANTS, "Pro účastníky"),
+        (VISIBILITY_PUBLIC, "Veřejný"),
+    ]
+    visibility = models.CharField(
+        max_length=20,
+        choices=VISIBILITY_CHOICES,
+        default=VISIBILITY_INTERNAL,
+        db_index=True,
+    )
     is_public = models.BooleanField(
         default=False,
         db_index=True,
-        help_text="True → viditelný účastníkům; False → jen organizátor.",
+        help_text="Odvozeno z visibility (== public). Nezapisovat přímo.",
     )
     sort_order = models.PositiveIntegerField(default=0, db_index=True)
     created_by = models.ForeignKey(
@@ -1466,6 +1511,22 @@ class EventLink(models.Model):
 
     def __str__(self) -> str:
         return f"{self.title} → {self.url}"
+
+    def save(self, *args, **kwargs):
+        # Zpětná kompatibilita při vytvoření: `create(is_public=True)` bez
+        # `visibility` znamená veřejný odkaz (dřívější význam). Dál už
+        # rozhoduje jen `visibility`.
+        if (
+            self._state.adding
+            and self.is_public
+            and self.visibility == self.VISIBILITY_INTERNAL
+        ):
+            self.visibility = self.VISIBILITY_PUBLIC
+        self.is_public = self.visibility == self.VISIBILITY_PUBLIC
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None and "visibility" in update_fields:
+            kwargs["update_fields"] = {*update_fields, "is_public"}
+        super().save(*args, **kwargs)
 
 
 class EventCosting(models.Model):

@@ -1,0 +1,25 @@
+{% extends "emails/_base.html" %}
+{% load czech %}
+
+{% block subject %}Dokonči svůj účet na olaf{% endblock %}
+
+{% block body %}
+  <p style="margin:0 0 16px;font-size:18px;font-weight:600;color:#1a1a1a;">
+    Ahoj {{ user.first_name|czech_vocative }},
+  </p>
+  <p style="margin:0 0 16px;">
+    někdo (nejspíš ty) požádal o dokončení účtu olaf pro tenhle e-mail. Kliknutím na tlačítko potvrdíš, že e-mail patří tobě, a nastavíš si heslo. Registrace na akce, které už máš, ti zůstanou.
+  </p>
+
+  <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:24px 0;">
+    <tr>
+      <td align="center" style="background-color:#f59e0b;border-radius:8px;">
+        <a href="{{ link }}" style="display:inline-block;padding:12px 28px;font-size:15px;font-weight:600;color:#1a1a1a;text-decoration:none;">Dokončit účet</a>
+      </td>
+    </tr>
+  </table>
+
+  <p style="margin:24px 0 0;font-size:13px;color:#737373;">
+    Odkaz platí {{ expires_hours }} hodin a jde použít jen jednou. Pokud jsi o nic nežádal/a, e-mail ignoruj — bez kliknutí se nic nezmění.
+  </p>
+{% endblock %}

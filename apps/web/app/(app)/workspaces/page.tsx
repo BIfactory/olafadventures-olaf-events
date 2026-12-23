@@ -105,6 +105,13 @@ function WorkspaceCard({ workspace }: { workspace: Workspace }) {
               </span>
             )}
           </div>
+          {workspace.my_derived_membership && (
+            <p className="mt-1">
+              <span className="inline-block rounded bg-surface-muted px-1.5 py-0.5 text-xs font-medium text-ink-700">
+                Členem přes podřízenou komunitu
+              </span>
+            </p>
+          )}
           {workspace.location && (
             <p className="mt-0.5 truncate text-sm text-ink-500">
               {workspace.location}

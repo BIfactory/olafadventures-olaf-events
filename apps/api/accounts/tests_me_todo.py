@@ -287,3 +287,190 @@ class MeTodoMultiUserIsolationTests(TestCase):
         client = APIClient()
         client.force_authenticate(me)
         self.assertEqual(client.get(reverse("accounts:me-todo")).json(), [])
+
+
+class MeTodoDocumentStateTests(TestCase):
+    """Stav dokumentu podle posledního nahraného souboru: čekající
+    a schválený z dashboardu zmizí, zamítnutý se vrátí jako „doložit
+    znovu" i s důvodem, nový upload po zamítnutí ho zase odebere."""
+
+    def setUp(self) -> None:
+        self.owner = _make_user("owner@ds.com")
+        self.me = _make_user("me@ds.com")
+        self.ws = _make_workspace(self.owner, slug="dsws")
+        self.event = _make_event(
+            self.ws,
+            slug="dsev",
+            required_documents=[
+                {"key": "pojisteni", "label": "Kartička pojištění", "required": True},
+            ],
+        )
+        self.rsvp = RSVP.objects.create(
+            event=self.event, user=self.me, status=RSVP.STATUS_YES
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.me)
+        self.url = reverse("accounts:me-todo")
+
+    def _upload(self, **kw) -> RSVPDocument:
+        return RSVPDocument.objects.create(
+            rsvp=self.rsvp, key="pojisteni", file="x.pdf", **kw
+        )
+
+    def test_missing_doc_has_missing_state(self) -> None:
+        items = self.client.get(self.url).json()
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["doc_state"], "missing")
+        self.assertEqual(items[0]["reject_reason"], "")
+
+    def test_pending_doc_drops_off(self) -> None:
+        self._upload()
+        self.assertEqual(self.client.get(self.url).json(), [])
+
+    def test_verified_doc_drops_off(self) -> None:
+        self._upload(verified_at=timezone.now(), verified_by=self.owner)
+        self.assertEqual(self.client.get(self.url).json(), [])
+
+    def test_rejected_doc_returns_with_reason(self) -> None:
+        self._upload(
+            rejected_at=timezone.now(),
+            rejected_by=self.owner,
+            reject_reason="Nečitelný sken",
+        )
+        items = self.client.get(self.url).json()
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["kind"], "document")
+        self.assertEqual(items[0]["doc_key"], "pojisteni")
+        self.assertEqual(items[0]["doc_state"], "rejected")
+        self.assertEqual(items[0]["reject_reason"], "Nečitelný sken")
+
+    def test_new_upload_after_rejection_drops_off(self) -> None:
+        now = timezone.now()
+        self._upload(
+            uploaded_at=now - timedelta(hours=2),
+            rejected_at=now - timedelta(hours=1),
+            reject_reason="Nečitelný sken",
+        )
+        self._upload(uploaded_at=now)
+        self.assertEqual(self.client.get(self.url).json(), [])
+
+    def test_older_verified_does_not_hide_newer_rejected(self) -> None:
+        now = timezone.now()
+        self._upload(uploaded_at=now - timedelta(days=1), verified_at=now)
+        self._upload(uploaded_at=now, rejected_at=now, reject_reason="Jiná osoba")
+        items = self.client.get(self.url).json()
+        self.assertEqual([i["doc_state"] for i in items], ["rejected"])
+
+
+class MeTodoContractTests(TestCase):
+    """Smlouva v dashboardu: podepsat (sent), nebo požádat o nové
+    zaslání (rejected / expired). Ostatní stavy čekají na organizátora."""
+
+    def setUp(self) -> None:
+        from contracts.models import ContractTemplate, EventContract
+
+        self.owner = _make_user("owner@ct.com")
+        self.me = _make_user("me@ct.com")
+        self.ws = _make_workspace(self.owner, slug="ctws")
+        self.event = _make_event(self.ws, slug="ctev")
+        tpl = ContractTemplate.objects.create(
+            workspace=self.ws, name="Smlouva", body_html="<p>Text</p>"
+        )
+        self.ec = EventContract.objects.create(event=self.event, template=tpl)
+        self.rsvp = RSVP.objects.create(
+            event=self.event, user=self.me, status=RSVP.STATUS_YES
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.me)
+        self.url = reverse("accounts:me-todo")
+
+    def _contract(self, status: str, signing_url: str = ""):
+        from contracts.models import RSVPContract
+
+        return RSVPContract.objects.create(
+            rsvp=self.rsvp,
+            event_contract=self.ec,
+            status=status,
+            signing_url=signing_url,
+        )
+
+    def _contract_items(self) -> list[dict]:
+        return [i for i in self.client.get(self.url).json() if i["kind"] == "contract"]
+
+    def test_event_without_contract_has_no_item(self) -> None:
+        self.ec.delete()
+        self.assertEqual(self._contract_items(), [])
+
+    def test_not_sent_yet_has_no_item(self) -> None:
+        self.assertEqual(self._contract_items(), [])
+
+    def test_pending_has_no_item(self) -> None:
+        self._contract("pending")
+        self.assertEqual(self._contract_items(), [])
+
+    def test_sent_surfaces_with_signing_url(self) -> None:
+        self._contract("sent", "https://podpis.example.test/s/abc")
+        items = self._contract_items()
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["contract_status"], "sent")
+        self.assertEqual(items[0]["signing_url"], "https://podpis.example.test/s/abc")
+        self.assertEqual(items[0]["event_slug"], "ctev")
+
+    def test_non_https_signing_url_not_returned(self) -> None:
+        self._contract("sent", "javascript:alert(1)")
+        items = self._contract_items()
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["signing_url"], "")
+
+    def test_signed_has_no_item(self) -> None:
+        self._contract("signed", "https://podpis.example.test/s/abc")
+        self.assertEqual(self._contract_items(), [])
+
+    def test_rejected_and_expired_surface_without_url(self) -> None:
+        rc = self._contract("rejected", "https://podpis.example.test/s/abc")
+        items = self._contract_items()
+        self.assertEqual([i["contract_status"] for i in items], ["rejected"])
+        self.assertEqual(items[0]["signing_url"], "")
+        rc.status = "expired"
+        rc.save(update_fields=["status"])
+        items = self._contract_items()
+        self.assertEqual([i["contract_status"] for i in items], ["expired"])
+
+    def test_organizer_rsvp_skipped(self) -> None:
+        self.rsvp.is_organizer = True
+        self.rsvp.save(update_fields=["is_organizer"])
+        self._contract("sent", "https://podpis.example.test/s/abc")
+        self.assertEqual(self._contract_items(), [])
+
+    def test_cancelled_rsvp_skipped(self) -> None:
+        self.rsvp.status = RSVP.STATUS_CANCELLED
+        self.rsvp.save(update_fields=["status"])
+        self._contract("sent", "https://podpis.example.test/s/abc")
+        self.assertEqual(self._contract_items(), [])
+
+    def test_other_users_contract_does_not_leak(self) -> None:
+        other = _make_user("other@ct.com")
+        other_rsvp = RSVP.objects.create(
+            event=self.event, user=other, status=RSVP.STATUS_YES
+        )
+        from contracts.models import RSVPContract
+
+        RSVPContract.objects.create(
+            rsvp=other_rsvp,
+            event_contract=self.ec,
+            status="sent",
+            signing_url="https://podpis.example.test/s/other",
+        )
+        self.assertEqual(self._contract_items(), [])
+
+    def test_order_payment_contract_document(self) -> None:
+        self.rsvp.payment_status = RSVP.PAYMENT_PENDING
+        self.rsvp.payment_due_amount = Decimal("100.00")
+        self.rsvp.save(update_fields=["payment_status", "payment_due_amount"])
+        self.event.required_documents = [
+            {"key": "pojisteni", "label": "Kartička pojištění", "required": True},
+        ]
+        self.event.save(update_fields=["required_documents"])
+        self._contract("sent", "https://podpis.example.test/s/abc")
+        kinds = [i["kind"] for i in self.client.get(self.url).json()]
+        self.assertEqual(kinds, ["payment", "contract", "document"])

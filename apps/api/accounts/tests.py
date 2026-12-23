@@ -68,12 +68,12 @@ class SignupTests(TestCase):
 
     def test_takes_over_unverified_email(self) -> None:
         # Unverified user (= někdo, kdo nakliknul anon RSVP) → signup
-        # převezme existující row, nastaví heslo + jméno, pošle
-        # verification e-mail. Žádný duplicitní account. Pozn:
-        # email_verified zůstane False dokud user neproklikne odkaz.
+        # nezaloží duplikát, ale na účtu nic nezmění: heslo ani jméno ze
+        # signup formuláře se nepoužijí (e-mail může zadat kdokoli). Do
+        # schránky odejde odkaz pro dokončení účtu (C4).
         existing = User.objects.create_user(
             email="marta@example.com",
-            password=None,  # unusable; nastavíme přes signup
+            password=None,
             first_name="",
             last_name="",
         )
@@ -84,15 +84,13 @@ class SignupTests(TestCase):
         resp = self.client.post(self.url, self.payload, format="json")
         self.assertEqual(resp.status_code, status.HTTP_201_CREATED, resp.content)
         existing.refresh_from_db()
-        # Heslo nastaveno + name updatnuté z payloadu, ale verified
-        # stále False (čeká na klik).
-        self.assertTrue(existing.has_usable_password())
-        self.assertEqual(existing.first_name, "Marta")
-        self.assertEqual(existing.last_name, "Member")
+        self.assertFalse(existing.has_usable_password())
+        self.assertEqual(existing.first_name, "")
         self.assertFalse(existing.email_verified)
-        # Response `code=takeover` — frontend UX ukáže „vítáme tě
-        # zpátky" místo obecné hlášky (2026-09-11).
+        self.assertEqual(User.objects.filter(email="marta@example.com").count(), 1)
         self.assertEqual(resp.json().get("code"), "takeover")
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("/dokoncit-ucet/", mail.outbox[0].body)
 
 
 class EmailVerificationTests(TestCase):
@@ -265,7 +263,8 @@ class AnonRsvpToSignupToLoginFlowTests(TestCase):
         user.set_unusable_password()
         user.save()
 
-        # 2. Signup s tímtéž e-mailem — take-over flow.
+        # 2. Signup s tímtéž e-mailem — take-over flow. Heslo ze
+        #    signupu se nenastaví; do schránky přijde odkaz pro dokončení.
         signup_url = reverse("accounts:signup")
         resp = self.client.post(
             signup_url,
@@ -279,39 +278,29 @@ class AnonRsvpToSignupToLoginFlowTests(TestCase):
         )
         self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
         user.refresh_from_db()
-        self.assertTrue(user.check_password("hike-forest-2026"))
-        self.assertFalse(user.email_verified)  # verify e-mail v inboxu
+        self.assertFalse(user.has_usable_password())
+        self.assertFalse(user.email_verified)
 
-        # 3. Login — očekáváme 403 s code=email_not_verified.
+        # 3. Login se signup heslem neprojde (heslo nebylo nastaveno).
         login_url = reverse("accounts:login")
         login_resp = self.client.post(
             login_url,
             {"email": "pavel@example.com", "password": "hike-forest-2026"},
             format="json",
         )
-        self.assertEqual(login_resp.status_code, status.HTTP_403_FORBIDDEN)
-        self.assertEqual(
-            login_resp.json().get("code"), "email_not_verified"
-        )
+        self.assertNotEqual(login_resp.status_code, status.HTTP_200_OK)
 
-        # 4. User klikne „Poslat verifikaci znovu".
-        mail.outbox.clear()
-        resend_url = reverse("accounts:verify-resend")
-        resend_resp = self.client.post(
-            resend_url, {"email": "pavel@example.com"}, format="json"
-        )
-        self.assertEqual(resend_resp.status_code, status.HTTP_202_ACCEPTED)
-        self.assertEqual(len(mail.outbox), 1)
-
-        # 5. Verifikuje přes vydaný token.
+        # 4. Vlastník schránky dokončí účet odkazem z e-mailu.
         token = EmailVerificationToken.objects.filter(user=user).last()
-        verify_url = reverse("accounts:verify")
-        verify_resp = self.client.post(
-            verify_url, {"token": str(token.token)}, format="json"
+        claim = self.client.post(
+            reverse("accounts:claim"),
+            {"token": token.token, "password": "hike-forest-2026"},
+            format="json",
         )
-        self.assertEqual(verify_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(claim.status_code, status.HTTP_200_OK, claim.content)
+        self.client.logout()
 
-        # 6. Login znovu — teď projde.
+        # 5. Login teď projde.
         login2 = self.client.post(
             login_url,
             {"email": "pavel@example.com", "password": "hike-forest-2026"},

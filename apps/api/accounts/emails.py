@@ -23,6 +23,31 @@ def send_verification_email(user: User, token: EmailVerificationToken) -> None:
     )
 
 
+def send_claim_account_email(user: User, token: EmailVerificationToken) -> None:
+    """Dokončení účtu hosta (anonymní registrace na akci). Odkaz s
+    jednorázovým tokenem jde jen do schránky — heslo si nastaví až
+    vlastník e-mailu na stránce, kam odkaz vede."""
+    send_branded_email(
+        subject="Dokonči svůj účet na olaf",
+        template_base="emails/claim_account",
+        context={
+            "user": user,
+            "link": _frontend_url(f"/dokoncit-ucet/{token.token}"),
+            "expires_hours": 24,
+        },
+        recipient_list=[user.email],
+    )
+
+
+def guest_claim_start_url(email: str) -> str:
+    """Odkaz do potvrzovacího e-mailu hosta: stránka, kde si nechá
+    poslat odkaz pro dokončení účtu. Bez tokenu — bezpečné i při
+    přeposlání e-mailu."""
+    from urllib.parse import urlencode
+
+    return _frontend_url(f"/dokoncit-ucet?{urlencode({'email': email})}")
+
+
 def send_finish_signup_email(user: User) -> None:
     """Nudge pro anon-RSVP usera co nikdy nedokončil signup. User má
     registraci na akci ale ještě si nevytvořil účet — link ho hodí na

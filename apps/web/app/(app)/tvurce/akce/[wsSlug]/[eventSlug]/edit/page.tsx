@@ -14,6 +14,7 @@ import {
   ApiError,
   type Event as OlafEvent,
   type EventCollaborator,
+  type EventLinkVisibility,
   type UserSearchResult,
   type Workspace,
   auth,
@@ -734,6 +735,24 @@ function DuplicateButton({
 
 type EventLinkRow = Awaited<ReturnType<typeof events.listLinks>>[number];
 
+const VISIBILITY_OPTIONS: Array<{
+  value: EventLinkVisibility;
+  label: string;
+  hint: string;
+}> = [
+  { value: "internal", label: "Interní", hint: "jen ty a spolutvůrci akce" },
+  {
+    value: "participants",
+    label: "Pro účastníky",
+    hint: "přihlášení účastníci akce v tabu Odkazy",
+  },
+  {
+    value: "public",
+    label: "Veřejný",
+    hint: "kdokoli, i bez přihlášení",
+  },
+];
+
 function EventLinksSection({
   wsSlug,
   eventSlug,
@@ -760,12 +779,23 @@ function EventLinksSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wsSlug, eventSlug]);
 
+  // Odkaz „Odkazy" z cockpitu vede na `edit#odkazy`. Při přechodu v
+  // aplikaci sekce v okamžiku navigace ještě neexistuje (stránka se
+  // načítá až potom), takže prohlížeč k ní sám neposune — dorovnáme to
+  // jednou po načtení odkazů.
+  const loaded = rows !== null || error !== null;
+  useEffect(() => {
+    if (!loaded || window.location.hash !== "#odkazy") return;
+    document.getElementById("odkazy")?.scrollIntoView({ block: "start" });
+  }, [loaded]);
+
   async function handleDelete(link: EventLinkRow) {
     const ok = await confirmDialog({
       title: `Smazat odkaz „${link.title}"?`,
-      description: link.is_public
-        ? "Účastníci ho přestanou vidět ve svém tabu Odkazy."
-        : "Interní odkaz zmizí z cockpitu akce.",
+      description:
+        link.visibility === "internal"
+          ? "Interní odkaz zmizí z cockpitu akce."
+          : "Odkaz zmizí i z tabu Odkazy na stránce akce.",
       confirmLabel: "Smazat",
       variant: "danger",
     });
@@ -778,10 +808,13 @@ function EventLinksSection({
     }
   }
 
-  async function handleToggle(link: EventLinkRow) {
+  async function handleVisibility(
+    link: EventLinkRow,
+    visibility: EventLinkVisibility,
+  ) {
     try {
       const updated = await events.updateLink(wsSlug, eventSlug, link.id, {
-        is_public: !link.is_public,
+        visibility,
       });
       setRows((r) => (r ? r.map((x) => (x.id === updated.id ? updated : x)) : r));
     } catch {
@@ -794,9 +827,10 @@ function EventLinksSection({
       <h2 className="text-lg font-semibold text-ink-900">Odkazy</h2>
       <p className="mt-1 text-sm text-ink-500">
         Google Sheet, Notion, mapa, foto galerie — vše, s čím u akce
-        pracuješ mimo aplikaci. Přepnutím na <strong>veřejný</strong>
-        se odkaz zobrazí i účastníkům na stránce akce v tabu „Odkazy".
-        Interní odkazy vidí jen ty a spolutvůrci.
+        pracuješ mimo aplikaci. <strong>Interní</strong> vidíš jen ty a
+        spolutvůrci, <strong>Pro účastníky</strong> navíc přihlášení
+        účastníci akce v tabu „Odkazy" a <strong>Veřejný</strong> kdokoli,
+        i bez přihlášení.
       </p>
 
       {error && (
@@ -837,7 +871,7 @@ function EventLinksSection({
                 key={link.id}
                 className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-surface px-3 py-2 text-sm"
               >
-                <div className="flex min-w-0 flex-1 flex-col">
+                <div className="flex min-w-0 flex-1 basis-full flex-col sm:basis-0">
                   <a
                     href={link.url}
                     target="_blank"
@@ -850,19 +884,30 @@ function EventLinksSection({
                     {link.url}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleToggle(link)}
+                <select
+                  value={link.visibility}
+                  onChange={(e) =>
+                    handleVisibility(
+                      link,
+                      e.target.value as EventLinkVisibility,
+                    )
+                  }
+                  aria-label={`Viditelnost odkazu ${link.title}`}
                   className={[
-                    "rounded px-2 py-0.5 text-xs font-medium",
-                    link.is_public
-                      ? "bg-success/15 text-success hover:bg-success/25"
-                      : "bg-surface-muted text-ink-500 hover:bg-surface-muted/80",
+                    "w-auto shrink-0 rounded border-0 px-2 py-0.5 text-xs font-medium focus-ring",
+                    link.visibility === "public"
+                      ? "bg-success/15 text-success"
+                      : link.visibility === "participants"
+                        ? "bg-brand/10 text-ink-900"
+                        : "bg-surface-muted text-ink-500",
                   ].join(" ")}
-                  title="Přepnout veřejné / interní"
                 >
-                  {link.is_public ? "Veřejný" : "Interní"}
-                </button>
+                  {VISIBILITY_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
                 <button
                   type="button"
                   onClick={() => setEditingId(link.id)}
@@ -915,13 +960,16 @@ function LinkEditor({
   onSave: (values: {
     title: string;
     url: string;
-    is_public: boolean;
+    visibility: EventLinkVisibility;
   }) => Promise<void>;
   onCancel: () => void;
 }) {
   const [title, setTitle] = useState(initial?.title ?? "");
   const [url, setUrl] = useState(initial?.url ?? "");
-  const [isPublic, setIsPublic] = useState(initial?.is_public ?? false);
+  // Výchozí stav nového odkazu zůstává Interní.
+  const [visibility, setVisibility] = useState<EventLinkVisibility>(
+    initial?.visibility ?? "internal",
+  );
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -931,7 +979,7 @@ function LinkEditor({
     setBusy(true);
     setErr(null);
     try {
-      await onSave({ title: title.trim(), url: url.trim(), is_public: isPublic });
+      await onSave({ title: title.trim(), url: url.trim(), visibility });
     } catch (e2) {
       setErr(
         e2 instanceof ApiError
@@ -968,15 +1016,31 @@ function LinkEditor({
           required
         />
       </Field>
-      <label className="flex items-center gap-2 text-sm text-ink-700">
-        <input
-          type="checkbox"
-          checked={isPublic}
-          onChange={(e) => setIsPublic(e.target.checked)}
-          className="h-4 w-4 rounded border-border text-brand focus-ring"
-        />
-        Veřejný — účastníci uvidí v tabu Odkazy na stránce akce
-      </label>
+      <fieldset className="flex flex-col gap-1.5">
+        <legend className="mb-1 text-sm font-medium text-ink-900">
+          Kdo odkaz uvidí
+        </legend>
+        {VISIBILITY_OPTIONS.map((o) => (
+          <label
+            key={o.value}
+            className="flex items-start gap-2 text-sm text-ink-700"
+          >
+            <input
+              type="radio"
+              name="link-visibility"
+              value={o.value}
+              checked={visibility === o.value}
+              onChange={() => setVisibility(o.value)}
+              className="mt-0.5 h-4 w-4 border-border text-brand focus-ring"
+            />
+            <span>
+              <strong className="font-medium text-ink-900">{o.label}</strong>
+              {" — "}
+              {o.hint}
+            </span>
+          </label>
+        ))}
+      </fieldset>
       {err && <p className="text-sm text-danger">{err}</p>}
       <div className="flex flex-wrap gap-2">
         <Button
