@@ -302,6 +302,18 @@ class TakeoverProtectionTests(ClaimBase):
         self.assertTrue(self.guest.email_verified)
         self.assertTrue(self.guest.has_usable_password())
 
+    def test_old_verify_link_after_claim_reports_already_verified(self) -> None:
+        # Starší odkaz z e-mailu otevřený po dokončení účtu nemá hlásit
+        # chybu, ale ani nesmí přihlásit.
+        old = self._token()
+        claim_token = self._token()
+        self.assertEqual(self._claim(claim_token, ids=[]).status_code, 200)
+        other = APIClient()
+        r = other.post(reverse("accounts:verify"), {"token": old}, format="json")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["code"], "already_verified")
+        self.assertNotIn("_auth_user_id", other.session)
+
 
 class ResendForGuestTests(ClaimBase):
     def test_resend_for_guest_sends_claim_link(self) -> None:
