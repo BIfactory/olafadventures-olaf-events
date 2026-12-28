@@ -16,6 +16,8 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
+from olaf.private_storage import private_storage
+
 
 class Topic(models.Model):
     """A thread / post on a komunita or event nástěnka."""
@@ -104,6 +106,7 @@ class Comment(models.Model):
     # The serializer adds detection so images still render inline.
     image = models.FileField(
         upload_to="discussions/comments/",
+        storage=private_storage,
         blank=True,
         null=True,
         help_text="Optional file attached to the comment (image or other).",

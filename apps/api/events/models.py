@@ -7,6 +7,7 @@ from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.utils import timezone
 
+from olaf.private_storage import private_storage
 from workspaces.managers import TenantQuerySet, TenantScopedModel
 from workspaces.validators import SLUG_MAX_LENGTH, SLUG_RE
 
@@ -911,7 +912,7 @@ class RSVPDocument(models.Model):
         max_length=60,
         help_text="Matches a key inside event.required_documents.",
     )
-    file = models.FileField(upload_to="events/rsvp-docs/")
+    file = models.FileField(upload_to="events/rsvp-docs/", storage=private_storage)
     original_name = models.CharField(max_length=255, blank=True, default="")
     uploaded_at = models.DateTimeField(default=timezone.now)
     verified_at = models.DateTimeField(null=True, blank=True)
