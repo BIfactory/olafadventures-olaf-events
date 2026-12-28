@@ -151,6 +151,14 @@ resource mediaContainer 'Microsoft.Storage/storageAccounts/blobServices/containe
   properties: { publicAccess: 'Blob' }
 }
 
+// Private participant files. No anonymous access; the API hands out
+// short-lived read-only links.
+resource privateContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  parent: blobService
+  name: 'private'
+  properties: { publicAccess: 'None' }
+}
+
 // ===========================================================================
 // Communication Services + Email Service
 // ===========================================================================
@@ -261,6 +269,7 @@ resource caBackend 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_STORAGE_CONNECTION_STRING', secretRef: 'storage-conn' }
             { name: 'AZURE_STORAGE_ACCOUNT_NAME', value: storage.name }
             { name: 'AZURE_STORAGE_CONTAINER_MEDIA', value: 'media' }
+            { name: 'AZURE_STORAGE_CONTAINER_PRIVATE', value: privateContainer.name }
             { name: 'DEFAULT_FROM_EMAIL', value: 'noreply@olaf.events' }
             { name: 'VAPID_PUBLIC_KEY', value: vapidPublicKey }
             { name: 'VAPID_PRIVATE_KEY', secretRef: 'vapid-private' }
