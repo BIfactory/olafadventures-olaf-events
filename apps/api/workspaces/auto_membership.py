@@ -23,6 +23,11 @@ konzervativní — nesmí obejít existující pravidla vstupu:
   se nemění: žádná změna role, pending zůstává pending, removed
   zůstává removed.
 - Zrušení registrace členství neodebírá; zpětně se nic nedoplňuje.
+  Jedinou výjimkou je dokončení účtu hosta (``accounts`` claim): po
+  ověření e-mailu vlastník schránky sám potvrdí, do kterých komunit
+  ze svých potvrzených registrací chce vstoupit
+  (``claimable_memberships`` / ``create_claimed_memberships``). Platí
+  stejná pravidla jako výše.
 
 Vše běží v transakci registrace (v savepointu), takže registrace
 a členství se potvrdí spolu. Případná chyba databáze při zakládání
@@ -84,17 +89,19 @@ def _qualifies(rsvp) -> bool:
     )
 
 
-def ensure_rsvp_memberships(rsvp) -> list[int]:
+def ensure_rsvp_memberships(rsvp, only_workspace_ids=None) -> list[int]:
     """Založí chybějící členství pro potvrzenou registraci.
 
     Idempotentní. Vrací ID komunit, ve kterých členství nově vzniklo.
     Nikdy nevyhazuje výjimku do volajícího (registrace má přednost).
+    ``only_workspace_ids`` omezí cílové komunity (výběr uživatele při
+    dokončení účtu hosta); pravidla stavu se tím nemění.
     """
     if not _qualifies(rsvp):
         return []
     try:
         with transaction.atomic():
-            return _create(rsvp)
+            return _create(rsvp, only_workspace_ids)
     except Exception:  # registrace má přednost před jakoukoli chybou zde
         # ID v textu zprávy, aby šlo dohledat i v prostém logu; náprava:
         # ``manage.py repair_rsvp_memberships --rsvp <id> --apply``.
@@ -117,13 +124,15 @@ def missing_workspaces(rsvp) -> list[Workspace]:
     return [ws for ws in eligible_workspaces(rsvp.event) if ws.pk not in existing]
 
 
-def _create(rsvp) -> list[int]:
+def _create(rsvp, only_workspace_ids=None) -> list[int]:
     from audit.models import AuditLog
     from audit.services import log as audit_log
 
     event = rsvp.event
     created_ids: list[int] = []
     for ws, status in membership_targets(event):
+        if only_workspace_ids is not None and ws.pk not in only_workspace_ids:
+            continue
         member, created = WorkspaceMember.objects.get_or_create(
             workspace=ws,
             user=rsvp.user,
@@ -169,3 +178,57 @@ def _notify_request(member: WorkspaceMember) -> None:
         logger.exception(
             "auto_membership: notifikace o žádosti %s selhala", member.pk
         )
+
+
+def _confirmed_rsvps(user):
+    from events.models import RSVP
+
+    return (
+        RSVP.objects.filter(user=user, status=RSVP.STATUS_YES)
+        .select_related("event", "event__workspace")
+        .prefetch_related("event__shared_workspaces")
+        .order_by("event__starts_at", "pk")
+    )
+
+
+def claimable_memberships(user) -> list[dict]:
+    """Komunity, do kterých by uživatel vstoupil na základě svých
+    potvrzených registrací — jen tam, kde zatím nemá žádný záznam
+    členství (removed / pending / active zůstávají, jak jsou).
+
+    Nezávisí na ověření e-mailu (náhled pro stránku dokončení účtu);
+    samotné založení (`create_claimed_memberships`) ověření vyžaduje.
+    """
+    existing = set(
+        WorkspaceMember.objects.filter(user=user).values_list("workspace_id", flat=True)
+    )
+    out: dict[int, dict] = {}
+    for rsvp in _confirmed_rsvps(user):
+        for ws, status in membership_targets(rsvp.event):
+            if ws.pk in existing:
+                continue
+            row = out.setdefault(ws.pk, {
+                "workspace_id": ws.pk,
+                "workspace_name": ws.name,
+                "workspace_slug": ws.slug,
+                "status": status,
+                "events": [],
+            })
+            if rsvp.event.title not in row["events"]:
+                row["events"].append(rsvp.event.title)
+    return list(out.values())
+
+
+def create_claimed_memberships(user, workspace_ids) -> list[int]:
+    """Založí členství jen v uživatelem vybraných komunitách, které
+    plynou z jeho potvrzených registrací. Vyžaduje ověřený e-mail
+    (`_qualifies`); cokoli mimo `claimable_memberships` se ignoruje."""
+    wanted = {int(i) for i in workspace_ids}
+    if not wanted:
+        return []
+    created: list[int] = []
+    for rsvp in _confirmed_rsvps(user):
+        for ws_id in ensure_rsvp_memberships(rsvp, only_workspace_ids=wanted):
+            if ws_id not in created:
+                created.append(ws_id)
+    return created

@@ -18,6 +18,7 @@ from rest_framework.throttling import AnonRateThrottle
 
 from accounts.light_user import ExistingVerifiedUserError, create_light_user
 
+from .hierarchy import derived_workspaces_for_user, is_derived_member
 from .models import Workspace, WorkspaceMember, WorkspaceSlugAlias
 from .serializers import (
     WorkspaceCreateSerializer,
@@ -274,6 +275,15 @@ def my_workspaces(request: Request) -> Response:
             and _user_can_share_events(m.role, m.workspace)
         )
         out.append(data)
+    # Veřejné nadřazené komunity s odvozeným členstvím (workspaces.hierarchy):
+    # bez role a bez sdílení akcí. Komunity s vlastním záznamem se
+    # nevracejí znovu (deduplikace řeší derived_workspaces_for_user).
+    for ws in derived_workspaces_for_user(request.user):
+        data = WorkspacePublicSerializer(ws, context={"request": request}).data
+        data["my_role"] = None
+        data["my_derived_membership"] = True
+        data["can_share_events"] = False
+        out.append(data)
     return Response(out)
 
 
@@ -325,6 +335,11 @@ def workspace_detail(request: Request, slug: str) -> Response:
         workspace, context={"request": request}
     ).data
     data["my_role"] = viewer_role
+    # Odvozené členství přes podřízenou komunitu (bez role, viz
+    # workspaces.hierarchy) — dává členský přístup, ne správu.
+    data["my_derived_membership"] = viewer_role is None and is_derived_member(
+        request.user, workspace
+    )
     data["member_count"] = WorkspaceMember.objects.filter(
         workspace=workspace
     ).count()

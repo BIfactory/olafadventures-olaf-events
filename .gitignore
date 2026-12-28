@@ -21,6 +21,7 @@ coverage.xml
 /media/
 /apps/api/staticfiles/
 /apps/api/media/
+/apps/api/private_media/
 
 # Node / Next.js
 node_modules/

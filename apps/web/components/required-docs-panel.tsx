@@ -13,6 +13,8 @@ import {
 interface Props {
   workspaceSlug: string;
   eventSlug: string;
+  /** Volá se po nahrání / smazání — přehled požadavků se obnoví. */
+  onChange?: () => void;
 }
 
 /**
@@ -26,7 +28,11 @@ interface Props {
  * page reads consistently. Per-row chrome is just the file info and
  * action buttons; the badge stays at the section level.
  */
-export function RequiredDocsPanel({ workspaceSlug, eventSlug }: Props) {
+export function RequiredDocsPanel({
+  workspaceSlug,
+  eventSlug,
+  onChange,
+}: Props) {
   const [bundle, setBundle] = useState<RSVPDocumentsBundle | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [hidden, setHidden] = useState(false);
@@ -55,6 +61,7 @@ export function RequiredDocsPanel({ workspaceSlug, eventSlug }: Props) {
     try {
       await events.uploadDocument(workspaceSlug, eventSlug, key, file);
       await reload();
+      onChange?.();
     } catch (err) {
       setError(
         err instanceof ApiError
@@ -78,6 +85,7 @@ export function RequiredDocsPanel({ workspaceSlug, eventSlug }: Props) {
     try {
       await events.deleteDocument(workspaceSlug, eventSlug, id);
       await reload();
+      onChange?.();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Smazání selhalo.");
     } finally {
@@ -86,21 +94,24 @@ export function RequiredDocsPanel({ workspaceSlug, eventSlug }: Props) {
   }
 
   // Summary stats — only count *required* docs against uploaded ones.
-  // Optional docs don't show up in the warning state.
+  // Optional docs don't show up in the warning state. Platí poslední
+  // nahraný soubor (API řadí od nejnovějšího); zamítnutý organizátorem
+  // se nepočítá jako doložený — účastník musí nahrát opravu.
+  const latestFor = (key: string) =>
+    bundle.uploaded.find((u) => u.key === key);
   const requiredItems = bundle.required.filter((d) => d.required);
-  const requiredFulfilled = requiredItems.filter((d) =>
-    bundle.uploaded.some((u) => u.key === d.key),
-  );
+  const requiredFulfilled = requiredItems.filter((d) => {
+    const u = latestFor(d.key);
+    return !!u && !u.rejected_at;
+  });
+  const rejectedCount = requiredItems.filter(
+    (d) => !!latestFor(d.key)?.rejected_at,
+  ).length;
   const allDone =
     requiredItems.length > 0 &&
     requiredFulfilled.length === requiredItems.length;
   const allVerified =
-    allDone &&
-    requiredItems.every((d) =>
-      bundle.uploaded.some(
-        (u) => u.key === d.key && u.verified_at != null,
-      ),
-    );
+    allDone && requiredItems.every((d) => latestFor(d.key)?.verified_at != null);
 
   return (
     <section className="rounded-2xl border border-border bg-surface p-6 shadow-sm">
@@ -113,6 +124,7 @@ export function RequiredDocsPanel({ workspaceSlug, eventSlug }: Props) {
           total={requiredItems.length}
           allDone={allDone}
           allVerified={allVerified}
+          rejected={rejectedCount}
         />
       </div>
       <p className="mt-1 text-sm text-ink-500">
@@ -127,7 +139,7 @@ export function RequiredDocsPanel({ workspaceSlug, eventSlug }: Props) {
 
       <div className="mt-5 flex flex-col gap-3">
         {bundle.required.map((spec) => {
-          const uploaded = bundle.uploaded.find((u) => u.key === spec.key);
+          const uploaded = latestFor(spec.key);
           return (
             <DocRow
               key={spec.key}
@@ -153,13 +165,22 @@ function SummaryBadge({
   total,
   allDone,
   allVerified,
+  rejected,
 }: {
   fulfilled: number;
   total: number;
   allDone: boolean;
   allVerified: boolean;
+  rejected: number;
 }) {
   if (total === 0) return null;
+  if (rejected > 0) {
+    return (
+      <span className="inline-flex rounded-full bg-danger-soft px-3 py-0.5 text-xs font-semibold text-danger">
+        Zamítnuto – nahraj znovu
+      </span>
+    );
+  }
   if (allVerified) {
     return (
       <span className="inline-flex rounded-full bg-success/20 px-3 py-0.5 text-xs font-semibold text-success">
@@ -198,6 +219,8 @@ function DocRow({
     original_name: string;
     uploaded_at: string;
     verified_at: string | null;
+    rejected_at: string | null;
+    reject_reason: string;
   };
   busy: boolean;
   busyDelete: boolean;
@@ -206,6 +229,7 @@ function DocRow({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const verified = !!uploaded?.verified_at;
+  const rejected = !!uploaded?.rejected_at;
   const fileUrl = uploaded?.url ? assetUrl(uploaded.url) : undefined;
   const [dragOver, setDragOver] = useState(false);
   const canAcceptDrop = !verified && !busy;
@@ -259,7 +283,15 @@ function DocRow({
               <span className="ml-2 font-medium text-success">· ověřeno</span>
             )}
           </p>
-        ) : (
+        ) : null}
+        {rejected ? (
+          <p className="mt-1 break-words text-xs text-danger">
+            Organizátor dokument zamítl
+            {uploaded?.reject_reason ? `: ${uploaded.reject_reason}` : "."}{" "}
+            Nahraj prosím opravený soubor.
+          </p>
+        ) : null}
+        {!uploaded && (
           <p className="text-xs text-ink-500">
             Klikni „Nahrát" nebo přetáhni soubor (PDF / obrázek).
           </p>
@@ -290,9 +322,11 @@ function DocRow({
             >
               {busy
                 ? "Nahrávám…"
-                : uploaded
-                  ? "Nahrát jiné"
-                  : "Nahrát"}
+                : rejected
+                  ? "Nahrát opravu"
+                  : uploaded
+                    ? "Nahrát jiné"
+                    : "Nahrát"}
             </button>
             {uploaded && onDelete && (
               <button

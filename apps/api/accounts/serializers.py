@@ -62,6 +62,20 @@ class VerifyEmailSerializer(serializers.Serializer):
     token = serializers.CharField()
 
 
+class ClaimAccountSerializer(serializers.Serializer):
+    """Dokončení účtu hosta: token ze schránky + nové heslo + komunity,
+    do kterých chce vstoupit (výběr z `claimable_memberships`)."""
+
+    token = serializers.CharField()
+    password = serializers.CharField(write_only=True, validators=[_validate_olaf_password])
+    join_workspace_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        required=False,
+        default=list,
+        max_length=200,
+    )
+
+
 class UserSerializer(serializers.ModelSerializer):
     full_name = serializers.CharField(source="get_full_name", read_only=True)
     profile_completion = serializers.ReadOnlyField()

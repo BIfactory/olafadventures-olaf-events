@@ -1,0 +1,9 @@
+{% load czech %}Ahoj {{ user.first_name|czech_vocative }},
+
+někdo (nejspíš ty) požádal o dokončení účtu olaf pro tenhle e-mail. Kliknutím na odkaz potvrdíš, že e-mail patří tobě, a nastavíš si heslo. Registrace na akce, které už máš, ti zůstanou.
+
+Dokončit účet: {{ link }}
+
+Odkaz platí {{ expires_hours }} hodin a jde použít jen jednou. Pokud jsi o nic nežádal/a, e-mail ignoruj — bez kliknutí se nic nezmění.
+
+— Aplikace olaf

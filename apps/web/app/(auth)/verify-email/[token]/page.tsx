@@ -24,6 +24,7 @@ export default function VerifyEmailPage({
   const [message, setMessage] = useState<string>(
     "Klikni na tlačítko a potvrď, že e-mail patří tobě.",
   );
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const inFlight = useRef(false);
 
   const [email, setEmail] = useState("");
@@ -69,6 +70,11 @@ export default function VerifyEmailPage({
       setTimeout(() => window.location.assign(nextPath), 400);
     } catch (err) {
       setStatus("error");
+      setErrorCode(
+        err instanceof ApiError && typeof err.data?.code === "string"
+          ? err.data.code
+          : null,
+      );
       setMessage(
         err instanceof ApiError
           ? err.message
@@ -146,7 +152,13 @@ export default function VerifyEmailPage({
         </LinkButton>
       )}
 
-      {status === "error" && (
+      {status === "error" && errorCode === "claim_required" && (
+        <LinkButton href="/dokoncit-ucet" variant="primary" size="lg" fullWidth>
+          Dokončit účet
+        </LinkButton>
+      )}
+
+      {status === "error" && errorCode !== "claim_required" && (
         <form onSubmit={handleResend} className="flex flex-col gap-3">
           <p className="text-sm text-ink-700">
             Pošleme ti nový odkaz pro ověření e-mailu.

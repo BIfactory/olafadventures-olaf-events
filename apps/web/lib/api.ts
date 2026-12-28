@@ -1,3 +1,4 @@
+import type { EventType } from "./event-types";
 import type { EventBlock, OrganizerLookupEntry } from "./event-blocks";
 
 const API_URL =
@@ -270,6 +271,9 @@ export interface Workspace {
   created_at: string;
   /** Present on /workspaces/mine/ + /workspaces/{slug}/detail/ for auth'd members. */
   my_role?: "owner" | "admin" | "member" | null;
+  /** /workspaces/mine/ + /workspaces/{slug}/detail/: odvozené členství přes podřízenou komunitu
+   *  (členský přístup, bez role a bez správy). */
+  my_derived_membership?: boolean;
   /** Present on /workspaces/{slug}/detail/. */
   member_count?: number;
   /** Per-komunita policy: kdo smí sdílet eventy do téhle komunity.
@@ -381,6 +385,8 @@ export interface Event extends EventSummary {
   /** 2026-09-11: pole pro veřejné API v2 (externí konzumenty jako
    *  olafadventures.cz web). Prázdné = nezveřejněno. */
   difficulty: "" | "light" | "moderate" | "hard" | "extreme";
+  /** Typ akce (C8); "" = Neurčeno. */
+  event_type: EventType;
   /** ISO 8601. Null = registrace otevřená hned po publish. */
   registration_opens_at: string | null;
   /** ISO 8601. Null = otevřená až do začátku akce. */
@@ -461,6 +467,8 @@ export interface EventFeedback {
   event_slug: string;
   event_public_id: string;
   workspace_slug: string;
+  /** Typ akce (C8); "" = Neurčeno. */
+  event_type: EventType;
 }
 
 export interface RiskChecklistItem {
@@ -546,6 +554,33 @@ export interface RSVPDocument {
   original_name: string;
   uploaded_at: string;
   verified_at: string | null;
+  rejected_at: string | null;
+  reject_reason: string;
+}
+
+export interface RegistrationRequirements {
+  /** False u zrušené registrace a u organizátora / správce akce. */
+  applies: boolean;
+  /** Počet položek, které čekají na účastníka (jako v dashboardu). */
+  open_count: number;
+  documents: Array<{
+    key: string;
+    label: string;
+    state: "missing" | "pending" | "verified" | "rejected";
+    reject_reason: string;
+  }>;
+  contract: {
+    status: "not_sent" | "pending" | "sent" | "signed" | "rejected" | "expired";
+    /** Jen ve stavu "sent" a jen https. */
+    signing_url: string;
+    signed_at: string | null;
+  } | null;
+  payment: {
+    status: "pending" | "paid" | "refunded" | "waived";
+    amount: string;
+    currency: string;
+    needs_action: boolean;
+  } | null;
 }
 
 export interface RSVPDocumentsBundle {
@@ -733,6 +768,10 @@ export interface TopicWritePayload {
   pinned?: boolean;
 }
 
+/** Viditelnost odkazu akce: interní (organizátoři), pro účastníky
+ *  (aktivní registrace), veřejný (kdokoli, i bez přihlášení). */
+export type EventLinkVisibility = "internal" | "participants" | "public";
+
 export type TodoItem =
   | {
       kind: "payment";
@@ -757,6 +796,23 @@ export type TodoItem =
       event_starts_at: string;
       doc_key: string;
       doc_label: string;
+      /** "missing" = nic nenahráno, "rejected" = organizátor zamítl. */
+      doc_state: "missing" | "rejected";
+      reject_reason: string;
+    }
+  | {
+      kind: "contract";
+      rsvp_id: number;
+      workspace_slug: string;
+      workspace_name: string;
+      event_slug: string;
+      event_title: string;
+      event_starts_at: string;
+      /** "sent" = čeká na podpis; "rejected" / "expired" = je třeba
+       *  požádat organizátora o nové zaslání. */
+      contract_status: "sent" | "rejected" | "expired";
+      /** Vyplněno jen ve stavu "sent" (https odkaz na podpis). */
+      signing_url: string;
     };
 
 export interface InvoiceItem {
@@ -2095,6 +2151,8 @@ export interface EventWritePayload {
   requires_approval?: boolean;
   /** Náročnost — používá veřejné API pro externí konzumenty. */
   difficulty?: "" | "light" | "moderate" | "hard" | "extreme";
+  /** Typ akce (C8); "" = Neurčeno. */
+  event_type?: EventType;
   /** ISO 8601 nebo null. */
   registration_opens_at?: string | null;
   /** ISO 8601 nebo null. */
@@ -2240,13 +2298,15 @@ export const events = {
       `/api/events/${workspaceSlug}/references/`,
     ),
   /** Externí odkazy k akci (Google Sheet, Notion, mapa, ...). GET
-   *  vrátí anonu jen `is_public=True`, owner/co-creator všechno. */
+   *  vrací podle `visibility`: owner/co-creator vše, účastník s aktivní
+   *  registrací „participants" + „public", ostatní jen „public". */
   listLinks: (workspaceSlug: string, eventSlug: string) =>
     apiFetch<
       Array<{
         id: number;
         title: string;
         url: string;
+        visibility: EventLinkVisibility;
         is_public: boolean;
         sort_order: number;
         created_at: string;
@@ -2256,12 +2316,13 @@ export const events = {
   createLink: (
     workspaceSlug: string,
     eventSlug: string,
-    payload: { title: string; url: string; is_public: boolean; sort_order?: number },
+    payload: { title: string; url: string; visibility: EventLinkVisibility; sort_order?: number },
   ) =>
     apiFetch<{
       id: number;
       title: string;
       url: string;
+      visibility: EventLinkVisibility;
       is_public: boolean;
       sort_order: number;
       created_at: string;
@@ -2274,12 +2335,13 @@ export const events = {
     workspaceSlug: string,
     eventSlug: string,
     linkId: number,
-    payload: Partial<{ title: string; url: string; is_public: boolean; sort_order: number }>,
+    payload: Partial<{ title: string; url: string; visibility: EventLinkVisibility; sort_order: number }>,
   ) =>
     apiFetch<{
       id: number;
       title: string;
       url: string;
+      visibility: EventLinkVisibility;
       is_public: boolean;
       sort_order: number;
       created_at: string;
@@ -2676,6 +2738,12 @@ export const events = {
         body: JSON.stringify({ item_id: itemId, is_checked: isChecked }),
       },
     ),
+  /** Požadavky vlastní registrace (dokumenty, smlouva, platba) —
+   *  stejná logika jako dashboard „Čeká na tebe". */
+  myRequirements: (workspaceSlug: string, eventSlug: string) =>
+    apiFetch<RegistrationRequirements>(
+      `/api/events/${workspaceSlug}/${eventSlug}/rsvp/requirements/`,
+    ),
   myDocuments: (workspaceSlug: string, eventSlug: string) =>
     apiFetch<RSVPDocumentsBundle>(
       `/api/events/${workspaceSlug}/${eventSlug}/rsvp/documents/`,
@@ -2975,8 +3043,9 @@ export const auth = {
     last_name: string;
     phone?: string;
   }) =>
-    // Backend rozlišuje `code: "takeover"` (existující unverified user
-    // z anon RSVP dostává heslo) vs `code: "created"` (nový účet).
+    // Backend rozlišuje `code: "takeover"` (existující neověřený účet
+    // z anon RSVP — heslo se nenastaví, do schránky jde odkaz pro
+    // dokončení účtu) vs `code: "created"` (nový účet).
     // Frontend použije `code` na správnou hlášku, `email` jako
     // fallback zobrazovaný adresátovi.
     apiFetch<{ detail: string; code: "takeover" | "created"; email: string }>(
@@ -2986,6 +3055,41 @@ export const auth = {
         body: JSON.stringify(payload),
       },
     ),
+  /** Dokončení účtu hosta (anonymní registrace na akci): pošle odkaz
+   *  s tokenem do schránky. Vždy 202 (neprozradí, zda e-mail známe). */
+  requestClaimAccount: (email: string) =>
+    apiFetch<{ detail: string }>("/api/auth/claim/request/", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+  /** Náhled pro držitele tokenu: e-mail + komunity z potvrzených
+   *  registrací, do kterých může vstoupit. */
+  previewClaimAccount: (token: string) =>
+    apiFetch<{
+      email: string;
+      first_name: string;
+      communities: Array<{
+        workspace_id: number;
+        workspace_name: string;
+        workspace_slug: string;
+        /** "active" = veřejná komunita, "pending" = žádost ke schválení. */
+        status: "active" | "pending";
+        events: string[];
+      }>;
+    }>("/api/auth/claim/preview/", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+  /** Dokončí účet: heslo + vybrané komunity; backend přihlásí. */
+  claimAccount: (token: string, password: string, joinWorkspaceIds: number[]) =>
+    apiFetch<User & { joined_workspace_ids: number[] }>("/api/auth/claim/", {
+      method: "POST",
+      body: JSON.stringify({
+        token,
+        password,
+        join_workspace_ids: joinWorkspaceIds,
+      }),
+    }),
   verifyEmail: (token: string) =>
     // Backend teď po úspěšném verify uděla auto-login a vrátí User
     // payload (session cookie je set jako side effect). Frontend

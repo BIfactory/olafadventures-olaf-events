@@ -13,7 +13,11 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 
-from .emails import send_password_reset_email, send_verification_email
+from .emails import (
+    send_claim_account_email,
+    send_password_reset_email,
+    send_verification_email,
+)
 from .models import (
     EmailVerificationToken,
     OwnerHiddenPerson,
@@ -21,6 +25,7 @@ from .models import (
     User,
 )
 from .serializers import (
+    ClaimAccountSerializer,
     LoginSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
@@ -44,11 +49,12 @@ from .throttles import (
 def signup(request: Request) -> Response:
     """Create a new user. Sends an email verification link. PRD §4.1.
 
-    Take-over flow pro guest RSVP: pokud už existuje neverifikovaný User
-    s tímhle e-mailem (= dříve submitl anon RSVP formulář), nezakládáme
-    duplikát — převezmeme jeho row, nastavíme heslo + nové name/phone,
-    pošleme verification e-mail. Všechny RSVPs co k tomu e-mailu od
-    minula sedí (přivázané FK), zůstávají u něj.
+    Take-over flow pro guest RSVP: pokud už existuje neověřený User
+    s tímhle e-mailem (= dříve odeslal anonymní registraci na akci),
+    nezakládáme duplikát a na účtu nic neměníme. Heslo ani údaje ze
+    signup formuláře se nepoužijí — kdokoli zná cizí e-mail. Do schránky
+    místo toho pošleme odkaz pro dokončení účtu (`claim_account`), kde si
+    heslo nastaví až vlastník e-mailu. RSVPs zůstávají u účtu.
     """
     serializer = SignupSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
@@ -57,15 +63,20 @@ def signup(request: Request) -> Response:
     existing = User.objects.filter(email=data["email"]).first()
     take_over = existing is not None and not existing.email_verified
     if take_over:
-        existing.set_password(data["password"])
-        existing.first_name = data["first_name"]
-        existing.last_name = data["last_name"]
-        if data.get("phone"):
-            existing.phone = data["phone"]
-        existing.save(
-            update_fields=["password", "first_name", "last_name", "phone"]
+        token = EmailVerificationToken.objects.create(user=existing)
+        send_claim_account_email(existing, token)
+        return Response(
+            {
+                "detail": (
+                    "Tenhle e-mail už u nás známe z registrace na akci. "
+                    "Poslali jsme ti odkaz — po kliknutí si nastavíš heslo "
+                    "a účet dokončíš."
+                ),
+                "code": "takeover",
+                "email": existing.email,
+            },
+            status=status.HTTP_201_CREATED,
         )
-        user = existing
     else:
         user = User.objects.create_user(
             email=data["email"],
@@ -77,28 +88,148 @@ def signup(request: Request) -> Response:
     token = EmailVerificationToken.objects.create(user=user)
     send_verification_email(user, token)
 
-    # Response nese `code` pro frontend, aby take-over flow (uživatel
-    # už měl anon RSVP účet, teď mu jen zakládáme heslo) dostal jinou
-    # hlášku než čerstvá registrace. User report 2026-09-11: bez toho
-    # signup dostávali stejný „check email" message a nevěděli, že
-    # už jsou v systému.
-    if take_over:
-        detail = (
-            "Tenhle e-mail už u nás známe z tvé předchozí registrace na "
-            "akci. Poslali jsme ti mail — po kliknutí na odkaz budeš rovnou "
-            "přihlášený a hotovo."
-        )
-        code = "takeover"
-    else:
-        detail = (
-            "Účet je založený. Podívej se do e-mailu — po kliknutí na "
-            "odkaz budeš rovnou přihlášený."
-        )
-        code = "created"
+    # Take-over (`code=takeover`) odpovídá výš, aby frontend ukázal jinou
+    # hlášku než čerstvá registrace (user report 2026-09-11).
     return Response(
-        {"detail": detail, "code": code, "email": user.email},
+        {
+            "detail": (
+                "Účet je založený. Podívej se do e-mailu — po kliknutí na "
+                "odkaz budeš rovnou přihlášený."
+            ),
+            "code": "created",
+            "email": user.email,
+        },
         status=status.HTTP_201_CREATED,
     )
+
+
+# ---------------------------------------------------------------------------
+# Dokončení účtu hosta (anonymní registrace na akci → účet)
+# ---------------------------------------------------------------------------
+
+
+def _claim_token_or_none(raw: str):
+    """Použitelný token neověřeného aktivního účtu, jinak None."""
+    token = (
+        EmailVerificationToken.objects.select_related("user")
+        .filter(token=raw or "")
+        .first()
+    )
+    if (
+        token is None
+        or not token.is_usable
+        or token.user.email_verified
+        or not token.user.is_active
+    ):
+        return None
+    return token
+
+
+_CLAIM_INVALID = {
+    "detail": (
+        "Odkaz pro dokončení účtu je neplatný nebo vypršel. "
+        "Nech si poslat nový."
+    ),
+    "code": "invalid_token",
+}
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+@throttle_classes([ResendVerificationThrottle])
+def claim_account_request(request: Request) -> Response:
+    """Pošle odkaz pro dokončení účtu na e-mail hosta. Vždy 202 —
+    neprozradí, zda e-mail v systému je (proti enumeraci)."""
+    email = (request.data.get("email") or "").strip().lower()
+    if not email:
+        return Response(
+            {"detail": "E-mail je povinný."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    user = User.objects.filter(email=email).first()
+    if user is not None and user.is_active and not user.email_verified:
+        token = EmailVerificationToken.objects.create(user=user)
+        send_claim_account_email(user, token)
+    return Response(
+        {
+            "detail": (
+                "Pokud k tomu e-mailu máme registraci bez účtu, poslali "
+                "jsme na něj odkaz pro dokončení účtu. Zkontroluj schránku "
+                "(i spam)."
+            )
+        },
+        status=status.HTTP_202_ACCEPTED,
+    )
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def claim_account_preview(request: Request) -> Response:
+    """Náhled pro stránku dokončení účtu — jen pro držitele tokenu
+    (prokázaný přístup ke schránce). Vrací e-mail a komunity, do kterých
+    může na základě potvrzených registrací vstoupit."""
+    from workspaces.auto_membership import claimable_memberships
+
+    token = _claim_token_or_none(request.data.get("token"))
+    if token is None:
+        return Response(_CLAIM_INVALID, status=status.HTTP_400_BAD_REQUEST)
+    user = token.user
+    return Response(
+        {
+            "email": user.email,
+            "first_name": user.first_name,
+            "communities": claimable_memberships(user),
+        }
+    )
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def claim_account(request: Request) -> Response:
+    """Dokončí účet hosta: ověří e-mail (token ze schránky), nastaví
+    heslo, založí členství jen ve vybraných komunitách z potvrzených
+    registrací (pravidla `workspaces.auto_membership`) a přihlásí.
+
+    Ostatní nepoužité ověřovací a resetovací tokeny účtu se zneplatní.
+    """
+    from django.db import transaction
+    from django.utils import timezone
+
+    from workspaces.auto_membership import create_claimed_memberships
+
+    serializer = ClaimAccountSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+
+    with transaction.atomic():
+        token = _claim_token_or_none(data["token"])
+        if token is None:
+            return Response(_CLAIM_INVALID, status=status.HTTP_400_BAD_REQUEST)
+        # Zámek řádku: dvě souběžná dokončení stejným tokenem → jen jedno.
+        token = EmailVerificationToken.objects.select_for_update().get(pk=token.pk)
+        if not token.is_usable:
+            return Response(_CLAIM_INVALID, status=status.HTTP_400_BAD_REQUEST)
+        user = User.objects.select_for_update().get(pk=token.user_id)
+        if user.email_verified:
+            return Response(_CLAIM_INVALID, status=status.HTTP_400_BAD_REQUEST)
+
+        user.set_password(data["password"])
+        user.email_verified = True
+        user.save(update_fields=["password", "email_verified"])
+        now = timezone.now()
+        EmailVerificationToken.objects.filter(
+            user=user, used_at__isnull=True
+        ).update(used_at=now)
+        PasswordResetToken.objects.filter(
+            user=user, used_at__isnull=True
+        ).update(used_at=now)
+
+        joined = create_claimed_memberships(user, data["join_workspace_ids"])
+
+    login(request, user)
+    payload = UserSerializer(user, context={"request": request}).data
+    payload["joined_workspace_ids"] = joined
+    return Response(payload)
 
 
 @api_view(["POST"])
@@ -126,7 +257,12 @@ def resend_verification(request: Request) -> Response:
     # / neexistující user dostane stejnou 202 odpověď.
     if user is not None and not user.email_verified:
         token = EmailVerificationToken.objects.create(user=user)
-        send_verification_email(user, token)
+        if user.has_usable_password():
+            send_verification_email(user, token)
+        else:
+            # Host bez hesla (anonymní registrace): samotné ověření by
+            # ho nechalo bez hesla — pošleme odkaz pro dokončení účtu.
+            send_claim_account_email(user, token)
     return Response(
         {
             "detail": (
@@ -206,6 +342,23 @@ def verify_email(request: Request) -> Response:
                         "Nech si poslat nový."
                     ),
                     "code": "expired",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Účet bez hesla (host z registrace na akci) se dokončuje přes
+        # `claim_account`, kde si nastaví heslo. Prosté ověření by z něj
+        # udělalo ověřený účet bez hesla, který už dokončit nejde.
+        # Token nespotřebujeme, aby fungoval na /dokoncit-ucet/<token>.
+        if not user.has_usable_password():
+            return Response(
+                {
+                    "detail": (
+                        "Tenhle odkaz slouží k dokončení účtu. Otevři odkaz "
+                        "z e-mailu „Dokonči svůj účet“, nebo si nový vyžádej "
+                        "na stránce Dokončit účet."
+                    ),
+                    "code": "claim_required",
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
@@ -568,16 +721,31 @@ def password_reset_confirm(request: Request) -> Response:
 def me_todo(request: Request) -> Response:
     """Dashboard "Čeká na tebe" feed — concrete items the user still owes.
 
-    Two kinds in V1:
+    Kinds:
       - payment: paid event whose RSVP.payment_status is still "pending".
-      - document: an event.required_documents entry marked required where
-        the user hasn't uploaded a matching RSVPDocument yet.
+      - document: a required event.required_documents entry that is
+        missing, or whose latest upload the organizer rejected
+        (`doc_state` = "missing" / "rejected" + `reject_reason`).
+      - contract: the event's contract waits for the participant —
+        sent for signing (`signing_url`), or rejected / expired so the
+        participant has to ask the organizer to send it again.
+
+    Document and contract states come from `events.requirements`, shared
+    with the registration overview.
 
     Each item carries the workspace + event slugs so the dashboard can
     link straight to the public landing where the QR + upload panels
     already render.
     """
-    from events.models import RSVP, RSVPDocument
+    from events.models import RSVP
+    from events.requirements import (
+        DOC_ACTION_STATES,
+        contract_needs_action,
+        contract_state,
+        is_self_managed,
+        payment_needs_action,
+        required_document_states,
+    )
     from workspaces.models import WorkspaceMember
 
     items: list[dict] = []
@@ -608,11 +776,11 @@ def me_todo(request: Request) -> Response:
         # Skip self-managed events — owner/admin nemusí sám sobě dokládat
         # ani platit, je-li označen jako organizátor nebo má roli ve
         # workspace-u akce.
-        if rsvp.is_organizer or event.workspace_id in admin_workspace_ids:
+        if is_self_managed(rsvp, admin_workspace_ids):
             continue
 
         # Payment todo
-        if rsvp.payment_status == RSVP.PAYMENT_PENDING and rsvp.payment_due_amount:
+        if payment_needs_action(rsvp):
             items.append({
                 "kind": "payment",
                 "rsvp_id": rsvp.id,
@@ -627,35 +795,43 @@ def me_todo(request: Request) -> Response:
                 "iban": event.workspace.payment_iban,
             })
 
-        # Document todos
-        required = event.required_documents or []
-        if required:
-            uploaded_keys = set(
-                RSVPDocument.objects.filter(rsvp=rsvp).values_list(
-                    "key", flat=True
-                )
-            )
-            for spec in required:
-                key = spec.get("key")
-                if not key or not spec.get("required", True):
-                    continue
-                if key in uploaded_keys:
-                    continue
-                items.append({
-                    "kind": "document",
-                    "rsvp_id": rsvp.id,
-                    "workspace_slug": event.workspace.slug,
-                    "workspace_name": event.workspace.name,
-                    "event_slug": event.slug,
-                    "event_title": event.title,
-                    "event_starts_at": event.starts_at,
-                    "doc_key": key,
-                    "doc_label": spec.get("label") or key,
-                })
+        base = {
+            "rsvp_id": rsvp.id,
+            "workspace_slug": event.workspace.slug,
+            "workspace_name": event.workspace.name,
+            "event_slug": event.slug,
+            "event_title": event.title,
+            "event_starts_at": event.starts_at,
+        }
 
-    # Group by event for the UI — payment first, then docs (alpha by label).
+        # Contract todo
+        contract = contract_state(rsvp)
+        if contract_needs_action(contract):
+            items.append({
+                "kind": "contract",
+                **base,
+                "contract_status": contract["status"],
+                "signing_url": contract["signing_url"],
+            })
+
+        # Document todos — missing or rejected (re-upload needed)
+        for doc in required_document_states(rsvp):
+            if doc["state"] not in DOC_ACTION_STATES:
+                continue
+            items.append({
+                "kind": "document",
+                **base,
+                "doc_key": doc["key"],
+                "doc_label": doc["label"],
+                "doc_state": doc["state"],
+                "reject_reason": doc["reject_reason"],
+            })
+
+    # Group by event for the UI — payment first, then contract, then docs
+    # (alpha by label).
+    kind_order = {"payment": 0, "contract": 1, "document": 2}
     items.sort(key=lambda i: (
-        0 if i["kind"] == "payment" else 1,
+        kind_order[i["kind"]],
         i["event_starts_at"],
         i.get("doc_label", ""),
     ))

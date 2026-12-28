@@ -4,7 +4,8 @@ Two parents in V1: Workspace (komunita) and Event. The "can read / write"
 question reduces to the parent's audience:
 
 - Workspace wall:
-    read  = anyone authenticated who's a member OR the owner,
+    read  = anyone authenticated who's a member (incl. derived member
+            of a public parent community, see workspaces.hierarchy),
     write = same.
 - Event wall:
     read  = anyone with an active RSVP (non-cancelled) OR the workspace owner,
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 from events.models import RSVP, Event
 from events.permissions import is_workspace_owner
+from workspaces.hierarchy import is_derived_member
 from workspaces.models import Workspace, WorkspaceMember
 
 
@@ -35,11 +37,15 @@ def load_event_parent(parent_id: int) -> Event | None:
 
 def can_access_workspace_wall(user, workspace: Workspace) -> bool:
     # Jen aktivní člen — pending (žádost) ani removed nástěnku nevidí.
+    # Odvozený člen (aktivní člen podřízené komunity veřejné komunity)
+    # má stejný přístup jako člen; moderace zůstává jen správcům.
     if not user or not user.is_authenticated:
         return False
-    return WorkspaceMember.objects.filter(
+    if WorkspaceMember.objects.filter(
         workspace=workspace, user=user, status=WorkspaceMember.STATUS_ACTIVE
-    ).exists()
+    ).exists():
+        return True
+    return is_derived_member(user, workspace)
 
 
 def can_access_event_wall(user, event: Event) -> bool:

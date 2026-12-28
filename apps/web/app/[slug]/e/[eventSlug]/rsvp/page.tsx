@@ -354,15 +354,15 @@ export default function RSVPPage({ params }: Props) {
                 další.
               </p>
               <p className="mt-2 text-xs text-ink-500">
-                Máme tvůj e-mail. Po odeslání ti přijde link, kliknutím
-                dokončíš setup a budeš rovnou přihlášený.
+                Máme tvůj e-mail. Pošleme ti na něj odkaz, kde si
+                nastavíš heslo — a budeš rovnou přihlášený.
               </p>
               <div className="mt-4">
                 <LinkButton
                   href={
                     acctEmail
-                      ? `/signup?email=${encodeURIComponent(acctEmail)}`
-                      : "/signup"
+                      ? `/dokoncit-ucet?email=${encodeURIComponent(acctEmail)}`
+                      : "/dokoncit-ucet"
                   }
                   variant="primary"
                   size="lg"

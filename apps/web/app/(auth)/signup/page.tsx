@@ -83,8 +83,8 @@ function SignupForm() {
           isTakeover ? (
             <>
               Tuhle adresu už u nás známe z tvé předchozí registrace na
-              akci. Poslali jsme na <strong>{email}</strong> ověřovací odkaz
-              — po kliknutí budeš rovnou přihlášený.
+              akci. Poslali jsme na <strong>{email}</strong> odkaz — po
+              kliknutí si nastavíš heslo a účet dokončíš.
             </>
           ) : (
             <>

@@ -215,7 +215,9 @@ export default function WorkspaceDetailPage({ params }: Props) {
           upcoming={upcoming}
           past={past}
           isOwner={isOwner}
-          isMember={workspace.my_role != null}
+          isMember={
+            workspace.my_role != null || workspace.my_derived_membership === true
+          }
           isModerator={
             workspace.my_role === "owner" || workspace.my_role === "admin"
           }

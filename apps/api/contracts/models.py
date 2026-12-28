@@ -23,6 +23,8 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
+from olaf.private_storage import private_storage
+
 
 class ContractTemplate(models.Model):
     """Smlouva-šablona scoped na workspace.
@@ -154,6 +156,7 @@ class RSVPContract(models.Model):
     )
     generated_pdf = models.FileField(
         upload_to="contracts/generated/",
+        storage=private_storage,
         blank=True,
         null=True,
     )
@@ -162,6 +165,7 @@ class RSVPContract(models.Model):
     signing_url = models.URLField(blank=True, default="")
     signed_pdf = models.FileField(
         upload_to="contracts/signed/",
+        storage=private_storage,
         blank=True,
         null=True,
     )

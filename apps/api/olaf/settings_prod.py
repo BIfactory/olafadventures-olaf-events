@@ -13,10 +13,13 @@ from `settings.py` and overrides only what differs in production:
 - Email goes via Azure Communication Services REST API (custom backend
   lives at notifications.acs_email_backend).
 - Media goes to Azure Blob Storage (public-read container) via
-  django-storages.
+  django-storages; private participant files use a separate container
+  with short-lived read-only links (olaf.private_storage).
 - TLS + HSTS enabled (Container Apps + SWA terminate TLS in front).
 """
 from __future__ import annotations
+
+from django.core.exceptions import ImproperlyConfigured
 
 from .settings import *  # noqa: F403  — pull base settings
 from .settings import env
@@ -75,6 +78,14 @@ AZURE_STORAGE_ACCOUNT_NAME = env("AZURE_STORAGE_ACCOUNT_NAME", default="")
 AZURE_STORAGE_CONTAINER_MEDIA = env(
     "AZURE_STORAGE_CONTAINER_MEDIA", default="media"
 )
+# Private participant files: separate container, time-limited read links.
+# A system check (olaf.private_storage) stops `migrate` at startup unless the
+# Azure-backed private storage below is configured.
+PRIVATE_STORAGE_REQUIRE_AZURE = True
+AZURE_STORAGE_CONTAINER_PRIVATE = env("AZURE_STORAGE_CONTAINER_PRIVATE", default="")
+AZURE_PRIVATE_URL_EXPIRATION_SECS = env.int(
+    "AZURE_PRIVATE_URL_EXPIRATION_SECS", default=600
+)
 
 if AZURE_STORAGE_CONNECTION_STRING:
     STORAGES = {
@@ -88,6 +99,30 @@ if AZURE_STORAGE_CONNECTION_STRING:
         },
         "staticfiles": {
             "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+        },
+    }
+    _private_container = AZURE_STORAGE_CONTAINER_PRIVATE.strip()
+    if (
+        not _private_container
+        or _private_container.lower() == AZURE_STORAGE_CONTAINER_MEDIA.strip().lower()
+    ):
+        raise ImproperlyConfigured(
+            "AZURE_STORAGE_CONTAINER_PRIVATE must be set and differ from "
+            "AZURE_STORAGE_CONTAINER_MEDIA."
+        )
+    if not 0 < AZURE_PRIVATE_URL_EXPIRATION_SECS <= 600:
+        raise ImproperlyConfigured(
+            "AZURE_PRIVATE_URL_EXPIRATION_SECS must be between 1 and 600."
+        )
+    STORAGES["private"] = {
+        "BACKEND": "olaf.private_storage.PrivateAzureStorage",
+        "OPTIONS": {
+            "connection_string": AZURE_STORAGE_CONNECTION_STRING,
+            "azure_container": _private_container,
+            "expiration_secs": AZURE_PRIVATE_URL_EXPIRATION_SECS,
+            "overwrite_files": False,
+            "cache_control": "private, no-store",
+            "custom_domain": None,
         },
     }
     MEDIA_URL = (
@@ -124,6 +159,8 @@ LOGGING = {
     "loggers": {
         "django": {"handlers": ["console"], "level": "INFO"},
         "celery": {"handlers": ["console"], "level": "WARNING"},
+        # Keep the Azure SDK's per-request INFO messages out of the logs.
+        "azure": {"handlers": ["console"], "level": "WARNING", "propagate": False},
     },
     "root": {"handlers": ["console"], "level": "INFO"},
 }

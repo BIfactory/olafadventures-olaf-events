@@ -10,3 +10,4 @@ __pycache__
 .DS_Store
 staticfiles
 media
+private_media

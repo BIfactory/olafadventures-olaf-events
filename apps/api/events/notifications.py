@@ -266,14 +266,23 @@ def notify_event_available_in_workspaces(
 
     # Kandidáti = active WorkspaceMembers napříč všech target workspace
     # ids, dedup přes user_id + respekt opt-out. Vyloučíme aktora.
-    candidate_user_ids = list(
+    candidate_ids = set(
         WorkspaceMember.objects.filter(
             workspace_id__in=workspace_ids,
             status=WorkspaceMember.STATUS_ACTIVE,
-        )
-        .values_list("user_id", flat=True)
-        .distinct()
+        ).values_list("user_id", flat=True)
     )
+    # Odvození členové (aktivní členové podřízených komunit veřejné
+    # komunity, workspaces.hierarchy) — jen u veřejné akce, ke které mají
+    # oprávněný přístup. Šíří se jen směrem dolů: akce nadřazené komunity
+    # dostanou členové podřízených, nikoli naopak. Deduplikace přes set.
+    if event.visibility == Event.VISIBILITY_PUBLIC:
+        from workspaces.hierarchy import derived_member_ids
+        from workspaces.models import Workspace
+
+        for ws in Workspace.objects.filter(id__in=workspace_ids):
+            candidate_ids |= derived_member_ids(ws)
+    candidate_user_ids = sorted(candidate_ids)
     if actor is not None:
         candidate_user_ids = [
             uid for uid in candidate_user_ids if uid != actor.id
