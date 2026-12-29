@@ -19,8 +19,12 @@ Placeholdery podporované v body_html (V1):
 """
 from __future__ import annotations
 
+import html
+
 from django.template import Context, Template
 from django.utils import timezone
+
+from olaf.pdf_resources import data_uri_only_url_fetcher
 
 from .models import RSVPContract
 
@@ -87,6 +91,12 @@ def render_contract_html(rsvp_contract: RSVPContract) -> str:
     template = rsvp_contract.event_contract.template
     ctx = build_context(rsvp_contract)
     body = Template(template.body_html or "").render(Context(ctx))
+    # Values interpolated into the wrapper below are escaped; only the
+    # rendered body is HTML.
+    name = html.escape(template.name or "")
+    meta = " · ".join(
+        html.escape(ctx[key] or "") for key in ("workspace_jmeno", "event_titul", "datum_dnes")
+    )
     # Wrap do print-friendly HTML stylingu — bezpečné A4 margins,
     # readable font, nadpis s názvem události.
     return f"""
@@ -94,7 +104,7 @@ def render_contract_html(rsvp_contract: RSVPContract) -> str:
 <html lang="cs">
 <head>
 <meta charset="utf-8" />
-<title>{template.name}</title>
+<title>{name}</title>
 <style>
   @page {{ size: A4; margin: 22mm 20mm; }}
   body {{ font-family: 'Helvetica', 'Arial', sans-serif; font-size: 11pt; line-height: 1.55; color: #1a1a1a; }}
@@ -108,8 +118,8 @@ def render_contract_html(rsvp_contract: RSVPContract) -> str:
 </style>
 </head>
 <body>
-  <h1>{template.name}</h1>
-  <p class="meta">{ctx['workspace_jmeno']} · {ctx['event_titul']} · {ctx['datum_dnes']}</p>
+  <h1>{name}</h1>
+  <p class="meta">{meta}</p>
   <hr />
   {body}
 </body>
@@ -127,4 +137,4 @@ def render_contract_pdf(rsvp_contract: RSVPContract) -> bytes:
     from weasyprint import HTML
 
     html_str = render_contract_html(rsvp_contract)
-    return HTML(string=html_str).write_pdf()
+    return HTML(string=html_str, url_fetcher=data_uri_only_url_fetcher).write_pdf()

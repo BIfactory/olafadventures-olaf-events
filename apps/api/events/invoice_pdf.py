@@ -11,6 +11,8 @@ from decimal import Decimal
 
 from django.template.loader import render_to_string
 
+from olaf.pdf_resources import data_uri_only_url_fetcher
+
 from .models import Invoice
 
 
@@ -29,7 +31,8 @@ def render_invoice_pdf(invoice: Invoice) -> bytes:
             "qr_data_uri": _qr_data_uri_for_invoice(invoice),
         },
     )
-    return HTML(string=html).write_pdf()
+    # Only data: URIs (the embedded QR code) are loaded.
+    return HTML(string=html, url_fetcher=data_uri_only_url_fetcher).write_pdf()
 
 
 def _qr_data_uri_for_invoice(invoice: Invoice) -> str | None:
