@@ -32,7 +32,7 @@ pytest-django==4.9.0
 # (Notion, future OAuth, etc.). Already transitively available via
 # pywebpush + azure SDKs, but make it explicit so a dep upgrade
 # doesn't silently drop it.
-cryptography==44.0.0
+cryptography==50.0.0
 # Notion API client — V2.1 event-from-source ingest.
 notion-client==2.2.1
 # iCal parsing pro personal calendar overlay v „Časová osa" canvas
@@ -44,4 +44,4 @@ icalendar==6.1.0
 recurring-ical-events==3.5.1
 # HTTP client — Anthropic API calls pro „Chybí tu závod?" AI extractor.
 # urllib.request funguje, ale requests má lepší error handling + json.
-requests==2.32.3
+requests==2.33.0
