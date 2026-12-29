@@ -20,6 +20,7 @@ from .models import (
     PasswordResetToken,
     User,
 )
+from .permissions import CsrfForAnonymous
 from .serializers import (
     LoginSerializer,
     PasswordResetConfirmSerializer,
@@ -39,7 +40,7 @@ from .throttles import (
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([AllowAny, CsrfForAnonymous])
 @throttle_classes([RegisterThrottle])
 def signup(request: Request) -> Response:
     """Create a new user. Sends an email verification link. PRD §4.1.
@@ -102,7 +103,7 @@ def signup(request: Request) -> Response:
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([AllowAny, CsrfForAnonymous])
 @throttle_classes([ResendVerificationThrottle])
 def resend_verification(request: Request) -> Response:
     """Znovu-poslat verifikační mail. User request 2026-09-11: uživatel
@@ -139,7 +140,7 @@ def resend_verification(request: Request) -> Response:
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([AllowAny, CsrfForAnonymous])
 def verify_email(request: Request) -> Response:
     """Confirm an email verification token. PRD §4.1.
 
@@ -223,7 +224,7 @@ def verify_email(request: Request) -> Response:
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([AllowAny, CsrfForAnonymous])
 @throttle_classes([LoginThrottle])
 def login_view(request: Request) -> Response:
     """Authenticate and start a session. PRD §4.1."""
@@ -511,7 +512,7 @@ def csrf(request: Request) -> Response:
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([AllowAny, CsrfForAnonymous])
 @throttle_classes([PasswordResetThrottle])
 def password_reset_request(request: Request) -> Response:
     """Send a password-reset email. Always returns 200 to avoid leaking emails."""
@@ -534,7 +535,7 @@ def password_reset_request(request: Request) -> Response:
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([AllowAny, CsrfForAnonymous])
 def password_reset_confirm(request: Request) -> Response:
     """Set a new password given a valid token."""
     serializer = PasswordResetConfirmSerializer(data=request.data)
