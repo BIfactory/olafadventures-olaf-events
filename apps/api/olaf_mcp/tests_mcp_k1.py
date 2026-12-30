@@ -222,7 +222,9 @@ class StandaloneEventsProcessTests(SimpleTestCase):
 
     def run_process(self, domains_value):
         env = {k: v for k, v in os.environ.items() if k not in ("MCP_ENABLED", "MCP_DOMAINS")}
-        env |= {"MCP_ENABLED": "true", "MCP_DOMAINS": domains_value, "DJANGO_SETTINGS_MODULE": "olaf.settings"}
+        # Platná veřejná adresa: s vypnutým DEBUG (CI) by start se zapnutým MCP jinak selhal.
+        env |= {"MCP_ENABLED": "true", "MCP_DOMAINS": domains_value, "DJANGO_SETTINGS_MODULE": "olaf.settings",
+                "API_PUBLIC_URL": "https://api.example.invalid"}
         result = subprocess.run([sys.executable, "-c", self.SCRIPT], env=env, capture_output=True, text=True,
                                 timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr[-500:])
