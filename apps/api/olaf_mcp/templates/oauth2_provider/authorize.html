@@ -1,0 +1,30 @@
+{% extends "olaf_mcp/base.html" %}
+{% load olaf_mcp %}
+{% block title %}Připojení aplikace – {% mcp_app_title %}{% endblock %}
+{% block content %}
+  {% if not error %}
+    <form id="authorizationForm" method="post">
+      {% csrf_token %}
+      {% for field in form %}{% if field.is_hidden %}{{ field }}{% endif %}{% endfor %}
+      <h1>Připojit aplikaci {{ application.name|default:"bez názvu" }} k vašemu účtu {% mcp_app_title %}?</h1>
+      <p class="muted">Přihlášen: {{ request.user.get_full_name }}</p>
+      <p class="muted">Název aplikace uvádí sama aplikace a OLAF ho neověřuje.</p>
+      <p>Po schválení vás přesměrujeme na: <strong>{{ redirect_host }}</strong></p>
+      <fieldset>
+        <legend>Vyberte, co aplikaci povolíte:</legend>
+        {% for scope, description in scope_choices %}
+          <label class="choice"><input type="checkbox" name="scope_choice" value="{{ scope }}" checked> {{ description }}</label>
+        {% endfor %}
+      </fieldset>
+      <p class="muted">Připojenou aplikaci uvidí jen to, co smíte vy. Přístup můžete kdykoli odvolat v přehledu <a href="{% url 'olaf_mcp:connections' %}">připojených aplikací</a>.</p>
+      {{ form.non_field_errors }}
+      <div class="actions">
+        <button type="submit">Zamítnout</button>
+        <button type="submit" class="primary" name="allow" value="Authorize">Povolit</button>
+      </div>
+    </form>
+  {% else %}
+    <h1>Připojení se nezdařilo</h1>
+    <p>{{ error.description }}</p>
+  {% endif %}
+{% endblock %}

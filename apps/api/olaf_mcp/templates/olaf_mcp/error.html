@@ -1,0 +1,7 @@
+{% extends "olaf_mcp/base.html" %}
+{% load olaf_mcp %}
+{% block title %}{{ title }} – {% mcp_app_title %}{% endblock %}
+{% block content %}
+  <h1>{{ title }}</h1>
+  <p>{{ message }}</p>
+{% endblock %}

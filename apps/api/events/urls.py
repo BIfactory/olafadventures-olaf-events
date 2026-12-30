@@ -59,6 +59,11 @@ urlpatterns = [
         name="create",
     ),
     path(
+        "<slug:workspace_slug>/create-simple/",
+        views.create_simple_event,
+        name="create-simple",
+    ),
+    path(
         "<slug:workspace_slug>/references/",
         views.workspace_references,
         name="workspace-references",

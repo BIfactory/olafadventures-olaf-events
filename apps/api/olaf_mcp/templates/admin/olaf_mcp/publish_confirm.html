@@ -1,0 +1,20 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p>Zkontrolujte obsah konceptu. Publikuje se přesně tento stav; pokud ho někdo mezitím změní, publikace se odmítne.</p>
+<table>
+  <tr><th>Skill</th><td>{{ version.skill.code }} (verze {{ version.number }})</td></tr>
+  <tr><th>Název</th><td>{{ version.title }}</td></tr>
+  <tr><th>Popis</th><td>{{ version.description|linebreaksbr }}</td></tr>
+  <tr><th>Dostupnost</th><td>{% if version.for_all_users %}všichni přihlášení{% else %}{{ role_labels|join:", " }}{% endif %}</td></tr>
+</table>
+<h2>Obsah</h2>
+<pre style="white-space: pre-wrap">{{ version.content }}</pre>
+<form method="post">{% csrf_token %}
+  <input type="hidden" name="{{ action_checkbox_name }}" value="{{ version.pk }}">
+  <input type="hidden" name="action" value="publish_selected">
+  <input type="hidden" name="fingerprint" value="{{ fingerprint }}">
+  <input type="hidden" name="confirm" value="yes">
+  <input type="submit" value="Schválit a publikovat">
+  <a href="{% url 'admin:olaf_mcp_skillversion_changelist' %}">Zpět</a>
+</form>
+{% endblock %}

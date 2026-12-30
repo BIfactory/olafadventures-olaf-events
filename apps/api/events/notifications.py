@@ -11,6 +11,8 @@ not unwind the underlying save. Callers ignore the return value.
 """
 from __future__ import annotations
 
+from django.db import transaction
+
 from notifications.models import Notification
 
 from .models import RSVP, Event, EventCollaborator
@@ -235,7 +237,9 @@ def notify_event_updated(event: Event, changed_fields: list[str], *, actor=None)
     # thread-defer patern (viz project_olaf_perf_celery_eager memory).
     from .tasks import fan_out_event_update_task
 
-    fan_out_event_update_task.delay(event.pk, recipient_ids, labels)
+    transaction.on_commit(
+        lambda: fan_out_event_update_task.delay(event.pk, recipient_ids, labels), robust=True
+    )
     return len(notifs)
 
 
@@ -331,8 +335,9 @@ def notify_event_available_in_workspaces(
     # perf memory). Nechme nejde-selhat, notifikace v bellu už dorazila.
     from .tasks import fan_out_event_available_task
 
-    fan_out_event_available_task.delay(
-        event.pk, [u.id for u in target_users]
+    target_ids = [u.id for u in target_users]
+    transaction.on_commit(
+        lambda: fan_out_event_available_task.delay(event.pk, target_ids), robust=True
     )
     return len(target_users)
 

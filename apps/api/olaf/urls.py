@@ -35,6 +35,9 @@ urlpatterns = [
         "api/personal-calendar/",
         include("personal_calendar.urls", namespace="personal_calendar"),
     ),
+    # MCP server + OAuth (/mcp, /oauth/*, /.well-known/oauth-*), za vypínačem
+    # MCP_ENABLED (olaf_mcp.gate).
+    path("", include("olaf_mcp.urls")),
 ]
 
 if settings.DEBUG:

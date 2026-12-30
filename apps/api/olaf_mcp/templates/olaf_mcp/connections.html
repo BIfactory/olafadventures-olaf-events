@@ -1,0 +1,22 @@
+{% extends "olaf_mcp/base.html" %}
+{% load olaf_mcp %}
+{% block title %}Připojené aplikace – {% mcp_app_title %}{% endblock %}
+{% block content %}
+  <h1>Připojené aplikace</h1>
+  <p class="muted">Aplikace, kterým jste povolili přístup k účtu {% mcp_app_title %} přes MCP.</p>
+  {% if revoked %}<p role="status"><strong>Přístup aplikace byl odvolán.</strong></p>{% endif %}
+  {% for item in connections %}
+    <section class="connection">
+      <h2>{{ item.name }}</h2>
+      <p class="muted">Název uvádí sama aplikace a OLAF ho neověřuje.</p>
+      <ul>{% for scope in item.scopes %}<li>{{ scope }}</li>{% endfor %}</ul>
+      <p class="muted">Připojeno: {{ item.since|date:"j. n. Y H:i" }}{% if item.last_used %} · naposledy použito: {{ item.last_used|date:"j. n. Y H:i" }}{% endif %}</p>
+      <form method="post" action="{% url 'olaf_mcp:revoke' item.id %}">
+        {% csrf_token %}
+        <button type="submit">Odvolat přístup</button>
+      </form>
+    </section>
+  {% empty %}
+    <p>Žádná aplikace nemá přístup k vašemu účtu.</p>
+  {% endfor %}
+{% endblock %}

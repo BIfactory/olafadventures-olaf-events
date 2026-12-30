@@ -1,0 +1,47 @@
+{% extends "olaf_mcp/base.html" %}
+{% load olaf_mcp %}
+{% block title %}Potvrzení změny – {% mcp_app_title %}{% endblock %}
+{% block content %}
+  <h1>Potvrďte změnu: {{ confirmation.title }}</h1>
+  <p>Aplikace <strong>{{ confirmation.client_name|default:"bez názvu" }}</strong> chce jménem vašeho účtu provést tuto změnu. Název uvádí sama aplikace a OLAF ho neověřuje.</p>
+  {% with event=confirmation.preview.event %}
+    {% if event %}<p>Akce: <strong>{{ event.title }}</strong>{% if event.starts_at %} ({{ event.starts_at }}){% endif %}</p>{% endif %}
+  {% endwith %}
+  {% with detail=confirmation.preview.preview %}
+    {% if detail.effects %}
+      <h2>Co se stane</h2>
+      <ul>{% for effect in detail.effects %}<li>{{ effect }}</li>{% endfor %}</ul>
+    {% endif %}
+    {% if detail.changes %}
+      <h2>Změny</h2>
+      <ul>{% for change in detail.changes %}<li><strong>{{ change.field }}</strong>: <pre>{{ change.new_value|default_if_none:"(prázdné)" }}</pre></li>{% endfor %}</ul>
+    {% endif %}
+    {% if detail.add_communities %}
+      <h2>Sdílet do komunit</h2>
+      <ul>{% for name in detail.add_communities %}<li>{{ name }}</li>{% endfor %}</ul>
+    {% endif %}
+    {% if detail.section_type %}
+      <h2>Nová sekce ({{ detail.section_type }})</h2>
+      <pre>{{ detail.content_text }}</pre>
+    {% endif %}
+    {% if detail.kind %}
+      <h2>Doporučení AI průvodce</h2>
+      <p role="note"><strong>{{ detail.disclaimer }}</strong></p>
+      <pre>{{ detail.content_text }}</pre>
+      {% if detail.previous_text %}<h3>Nahradí dosavadní doporučení</h3><pre>{{ detail.previous_text }}</pre>{% endif %}
+    {% endif %}
+    {% if detail.reason %}
+      <h2>Důvod zrušení (dostanou ho přihlášení)</h2>
+      <pre>{{ detail.reason }}</pre>
+    {% endif %}
+    {% if detail.affected_registrations %}<p>Dotčené přihlášky: {{ detail.affected_registrations }}</p>{% endif %}
+  {% endwith %}
+  <p class="muted">Platí do {{ confirmation.expires_at|date:"j. n. Y H:i" }}. Pokud jste o změnu nežádali, odmítněte ji.</p>
+  <form method="post">
+    {% csrf_token %}
+    <div class="actions">
+      <button type="submit" name="decision" value="reject">Odmítnout</button>
+      <button type="submit" name="decision" value="approve" class="primary">Schválit změnu</button>
+    </div>
+  </form>
+{% endblock %}

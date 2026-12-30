@@ -1,0 +1,15 @@
+{% extends "olaf_mcp/base.html" %}
+{% load olaf_mcp %}
+{% block title %}Potvrzení změny – {% mcp_app_title %}{% endblock %}
+{% block content %}
+  {% if approved is None %}
+    <h1>Potvrzení není k dispozici</h1>
+    <p>Potvrzení neexistuje, vypršelo, už bylo vyřízeno, nebo patří jinému účtu.</p>
+  {% elif approved %}
+    <h1>Změna je schválená</h1>
+    <p>Vraťte se do AI aplikace; změna se provede, až ji aplikace dokončí. Pokud se akce mezitím změní, potvrzení propadne.</p>
+  {% else %}
+    <h1>Změna byla odmítnuta</h1>
+    <p>Nic se nezmění.</p>
+  {% endif %}
+{% endblock %}
