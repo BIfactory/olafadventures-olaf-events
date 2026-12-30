@@ -11,10 +11,15 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
+# The pango/harfbuzz libraries and the font are required by WeasyPrint (PDF).
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential \
         libpq-dev \
         curl \
+        libpango-1.0-0 \
+        libpangoft2-1.0-0 \
+        libharfbuzz-subset0 \
+        fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 # Install deps first so the layer is cached when only code changes.
