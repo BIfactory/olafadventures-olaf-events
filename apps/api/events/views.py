@@ -5,6 +5,7 @@ import contextlib
 import secrets
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import status
@@ -644,7 +645,49 @@ def create_event(request: Request, workspace_slug: str) -> Response:
     if not is_workspace_owner(request.user, workspace):
         return Response(status=status.HTTP_403_FORBIDDEN)
 
-    serializer = EventWriteSerializer(data=request.data)
+    return _create_event(request, workspace, request.data)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def create_simple_event(request: Request, workspace_slug: str) -> Response:
+    """Zjednodušená tvorba akce (PRD B1-B3): pár údajů → hotová stránka akce.
+
+    Stejné oprávnění i stejné uložení jako `create_event`; údaje převádí
+    společná služba `events.simple`. Bez `publish=true` vzniká koncept.
+    """
+    from workspaces.models import Workspace
+
+    from .simple import SimpleEventSerializer, event_payload
+
+    try:
+        workspace = Workspace.objects.get(slug=workspace_slug)
+    except Workspace.DoesNotExist:
+        return Response(status=status.HTTP_404_NOT_FOUND)
+
+    if not is_workspace_owner(request.user, workspace):
+        return Response(status=status.HTTP_403_FORBIDDEN)
+
+    from django.db import IntegrityError
+
+    from .simple import with_random_suffix
+
+    simple = SimpleEventSerializer(data=request.data)
+    simple.is_valid(raise_exception=True)
+    payload = event_payload(workspace, simple.validated_data)
+    try:
+        # Savepoint: při kolizi se vrátí celý pokus, druhá akce nevznikne.
+        with transaction.atomic():
+            return _create_event(request, workspace, payload)
+    except IntegrityError:
+        # Souběžně vznikla akce se stejným slugem: zkusí se jednou jiný.
+        payload["slug"] = with_random_suffix(payload["slug"])
+        return _create_event(request, workspace, payload)
+
+
+def _create_event(request: Request, workspace, data) -> Response:
+    """Uložení nové akce: společné pro plný i zjednodušený formulář."""
+    serializer = EventWriteSerializer(data=data)
     serializer.is_valid(raise_exception=True)
 
     # Reject slug collision within workspace explicitly (nicer than IntegrityError).
@@ -1788,7 +1831,10 @@ def cancel_event(
         payload={"event_slug": event.slug, "reason": reason},
     )
 
-    fan_out_event_cancellation_task.delay(event.pk, reason)
+    # E-maily účastníkům až po uložení zrušení.
+    transaction.on_commit(
+        lambda: fan_out_event_cancellation_task.delay(event.pk, reason), robust=True
+    )
     return Response(EventPublicSerializer(event, context={"request": request}).data)
 
 

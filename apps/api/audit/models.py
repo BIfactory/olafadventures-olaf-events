@@ -63,6 +63,8 @@ class AuditLog(models.Model):
         db_index=True,
         help_text="Dotted action code, e.g. `event.soft_delete`.",
     )
+    # Prohlížeč auditu je dnes na /tvurce/audit; text help_text se aktualizuje
+    # spolu s příští migrací aplikace audit.
     workspace = models.ForeignKey(
         "workspaces.Workspace",
         on_delete=models.SET_NULL,
@@ -72,7 +74,7 @@ class AuditLog(models.Model):
         help_text=(
             "Tenant scope. NULL only for cross-tenant or platform-"
             "wide actions (none today). Used as the filter axis for "
-            "the /tvurce/audit viewer."
+            "the /admin/audit viewer."
         ),
     )
     target_type = models.CharField(

@@ -1,0 +1,11 @@
+{% extends "olaf_mcp/base.html" %}
+{% load olaf_mcp %}
+{% block title %}Přihlášení – {% mcp_app_title %}{% endblock %}
+{% block content %}
+  <h1>Nejdřív se přihlaste do {% mcp_app_title %}</h1>
+  <p>Aplikace žádá o připojení k vašemu účtu {% mcp_app_title %}. Pro pokračování se přihlaste ve webové aplikaci OLAF a poté tuto stránku obnovte.</p>
+  <div class="actions">
+    <a class="button" href="{{ login_url }}" target="_blank" rel="noopener noreferrer">Přihlásit se</a>
+    <a class="button primary" href="{{ continue_url }}">Pokračovat</a>
+  </div>
+{% endblock %}

@@ -876,9 +876,11 @@ class CancelEventTests(TestCase):
     def test_owner_can_cancel_with_reason(self) -> None:
         mail.outbox.clear()
         self.client.force_authenticate(self.owner)
-        resp = self.client.post(
-            self.url, {"reason": "Storm coming in."}, format="json"
-        )
+        # E-maily se rozesílají až po uložení zrušení (on_commit).
+        with self.captureOnCommitCallbacks(execute=True):
+            resp = self.client.post(
+                self.url, {"reason": "Storm coming in."}, format="json"
+            )
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.event.refresh_from_db()
         self.assertEqual(self.event.status, Event.STATUS_CANCELLED)
@@ -894,7 +896,8 @@ class CancelEventTests(TestCase):
     def test_cancel_without_reason_still_works(self) -> None:
         mail.outbox.clear()
         self.client.force_authenticate(self.owner)
-        resp = self.client.post(self.url, {}, format="json")
+        with self.captureOnCommitCallbacks(execute=True):
+            resp = self.client.post(self.url, {}, format="json")
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(len(mail.outbox), 2)
 

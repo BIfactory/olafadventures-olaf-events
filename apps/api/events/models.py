@@ -111,12 +111,12 @@ class Event(TenantScopedModel):
     # 8 znaků = ~1T kombinací. Auto-gen v `save()` pokud prázdné; nikdy
     # se nemění (i po rename slugu). Staré URL `/<ws>/e/<slug>` fungují
     # jako alias — resolvují na canonical `/e/<hash>` přes 308 redirect.
+    # Krátké sdílené ID, např. `a3b9kmnp`.
     public_id = models.CharField(
         max_length=12,
         unique=True,
         blank=True,
         db_index=True,
-        help_text="Short share ID, e.g. `a3b9kmnp`.",
     )
 
     slug = models.SlugField(
@@ -1400,7 +1400,10 @@ class EventFeedback(models.Model):
         ordering = ["-created_at"]
         indexes = [
             models.Index(fields=["event", "-created_at"]),
-            models.Index(fields=["is_public", "-created_at"]),
+            models.Index(
+                fields=["is_public", "-created_at"],
+                name="events_even_is_publ_idx",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -1602,7 +1605,10 @@ class EventSlugAlias(models.Model):
         db_table = "events_slug_alias"
         unique_together = [("workspace", "old_slug")]
         indexes = [
-            models.Index(fields=["workspace", "old_slug"]),
+            models.Index(
+                fields=["workspace", "old_slug"],
+                name="events_slug_workspa_1e9b2f_idx",
+            ),
         ]
 
     def __str__(self) -> str:

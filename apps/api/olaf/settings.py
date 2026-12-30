@@ -4,11 +4,13 @@ Django settings for the OLAF backend.
 Single-file settings for V1; split into base/local/prod once we have a real
 production deploy.
 """
+import os
 import sys
 from pathlib import Path
 
 import dj_database_url
 import environ
+from django.core.exceptions import ImproperlyConfigured
 
 TESTING = "test" in sys.argv
 
@@ -41,6 +43,10 @@ INSTALLED_APPS = [
     "corsheaders",
     "django_celery_beat",
     "django_celery_results",
+    # olaf_mcp před oauth2_provider, aby jeho šablony (souhlas v češtině)
+    # měly přednost před šablonami knihovny.
+    "olaf_mcp",
+    "oauth2_provider",
     # olaf
     "accounts",
     "workspaces",
@@ -59,6 +65,8 @@ AUTH_USER_MODEL = "accounts.User"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # MCP/OAuth endpointy existují jen při MCP_ENABLED=True, jinak 404.
+    "olaf_mcp.gate.McpGateMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -238,6 +246,98 @@ FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:3000")
 # v potvrzovacím mailu). V prodě = `https://api.olaf.events`, v dev
 # fallback = `http://localhost:8000`.
 API_PUBLIC_URL = env("API_PUBLIC_URL", default="http://localhost:8000")
+
+# --- MCP server + OAuth 2.1 authorization server (etapa MCP-E1a) ---
+# Ve výchozím stavu vypnuto: všechny MCP a OAuth adresy vrací 404.
+MCP_ENABLED = env.bool("MCP_ENABLED", default=False)
+# Kanonická adresa chráněného zdroje (RFC 8707/9728). Tokeny musí být
+# vydané právě pro ni, jinak je /mcp odmítne.
+MCP_RESOURCE_URL = f"{API_PUBLIC_URL.rstrip('/')}/mcp"
+# Povolené hodnoty hlavičky Origin (ochrana proti DNS rebinding). Prázdné =
+# požadavky s hlavičkou Origin se odmítají; MCP klienti ji běžně neposílají.
+MCP_ALLOWED_ORIGINS = env.list("MCP_ALLOWED_ORIGINS", default=[])
+# Sdílené limity (přes databázi, napříč procesy): registrace klientů na
+# IP a hodinu + globální strop, žádosti o token na IP a minutu, volání /mcp
+# na uživatele a klienta za minutu.
+MCP_DCR_RATE_PER_HOUR = env.int("MCP_DCR_RATE_PER_HOUR", default=10)
+MCP_DCR_GLOBAL_PER_HOUR = env.int("MCP_DCR_GLOBAL_PER_HOUR", default=100)
+MCP_TOKEN_RATE_PER_MINUTE = env.int("MCP_TOKEN_RATE_PER_MINUTE", default=30)
+MCP_CALL_RATE_PER_MINUTE = env.int("MCP_CALL_RATE_PER_MINUTE", default=120)
+# Odmítnuté Bearer tokeny na /mcp na IP a minutu (pak 429).
+MCP_AUTH_FAILURE_RATE_PER_MINUTE = env.int("MCP_AUTH_FAILURE_RATE_PER_MINUTE", default=30)
+# Počet důvěryhodných proxy před aplikací (X-Forwarded-For). 0 = REMOTE_ADDR.
+# Pro produkci nutno nastavit podle skutečné infrastruktury.
+MCP_TRUSTED_PROXY_HOPS = env.int("MCP_TRUSTED_PROXY_HOPS", default=0)
+# Úklid (olaf_mcp.cleanup): klient bez tokenu po registraci, nečinný klient,
+# doba uchování auditu.
+MCP_UNUSED_CLIENT_GRACE_HOURS = env.int("MCP_UNUSED_CLIENT_GRACE_HOURS", default=24)
+MCP_IDLE_CLIENT_DAYS = env.int("MCP_IDLE_CLIENT_DAYS", default=90)
+MCP_AUDIT_RETENTION_DAYS = env.int("MCP_AUDIT_RETENTION_DAYS", default=365)
+
+# Výchozí model knihovny, uvedený výslovně: Django ho potřebuje pro migraci
+# s vazbou na swappable model (olaf_mcp.McpClient).
+OAUTH2_PROVIDER_APPLICATION_MODEL = "oauth2_provider.Application"
+
+# Domény obsluhované MCP serverem (olaf_mcp.domains); první je hlavní.
+MCP_DOMAINS = [code.strip() for code in env.list("MCP_DOMAINS", default=["events"])]
+# Zapnuté MCP vyžaduje výslovně nastavené MCP_DOMAINS: výchozí hodnota slouží
+# jen vypnutému serveru a testům, aby nasazení nevystavilo cizí doménu.
+if MCP_ENABLED and not os.environ.get("MCP_DOMAINS", "").strip():
+    raise ImproperlyConfigured("MCP_ENABLED vyžaduje výslovně nastavené MCP_DOMAINS.")
+
+from olaf_mcp.domains import oauth_settings as _mcp_oauth_settings
+
+OAUTH2_PROVIDER = {
+    # Scope a výchozí scope z popisu domén (dnes events:read, events:write).
+    **_mcp_oauth_settings(MCP_DOMAINS),
+    "OAUTH2_VALIDATOR_CLASS": "olaf_mcp.oauth.McpOAuth2Validator",
+    # Autorizační kód 60 s, access token 1 h, refresh token 30 dní s rotací
+    # a detekcí opakovaného použití (zneplatní celou rodinu tokenů).
+    "AUTHORIZATION_CODE_EXPIRE_SECONDS": 60,
+    "ACCESS_TOKEN_EXPIRE_SECONDS": 60 * 60,
+    "REFRESH_TOKEN_EXPIRE_SECONDS": 60 * 60 * 24 * 30,
+    "ROTATE_REFRESH_TOKEN": True,
+    "REFRESH_TOKEN_REUSE_PROTECTION": True,
+    "REFRESH_TOKEN_GRACE_PERIOD_SECONDS": 0,
+    "REQUEST_APPROVAL_PROMPT": "force",
+    "PKCE_REQUIRED": True,
+    # http jen pro loopback (RFC 8252) - vynucuje olaf_mcp.oauth.
+    "ALLOWED_REDIRECT_URI_SCHEMES": ["https", "http"],
+    "ALLOW_URI_WILDCARDS": False,
+    "ALLOW_LOCALHOST_LOOPBACK": False,
+    "OIDC_ENABLED": False,
+    "OIDC_ISS_ENDPOINT": API_PUBLIC_URL.rstrip("/"),
+    # RFC 9700: S256, tokeny v DB jen jako otisk, žádný implicit/password grant.
+    "COMPLIANT_BCP_RFC9700_IMPLICIT_GRANT": True,
+    "COMPLIANT_BCP_RFC9700_PASSWORD_GRANT": True,
+    "COMPLIANT_BCP_RFC9700_PKCE_METHOD": True,
+    "COMPLIANT_BCP_RFC9700_ACCESS_TOKEN_TRANSPORT": True,
+    "COMPLIANT_BCP_RFC9700_AUTHZ_RESPONSE_ISS": True,
+    "COMPLIANT_BCP_RFC9700_TOKEN_STORAGE": True,
+    "COMPLIANT_BCP_RFC9700_REFRESH_TOKEN": True,
+    "COMPLIANT_BCP_RFC9700_REDIRECT_URI_SCHEME": True,
+    "COMPLIANT_BCP_RFC9700_REDIRECT_URI_MATCHING": True,
+    "COMPLIANT_BCP_RFC9700_PKCE_REQUIRED": True,
+    # Dynamická registrace klientů (RFC 7591) - otevřená, ale omezená
+    # validací metadat a limitem v olaf_mcp.oauth.
+    "DCR_ENABLED": True,
+    "DCR_REGISTRATION_PERMISSION_CLASSES": ("oauth2_provider.dcr.AllowAllDCRPermission",),
+    # Registrační token (RFC 7592) klientovi nevydáváme, stačí minimální platnost.
+    "DCR_REGISTRATION_TOKEN_EXPIRE_SECONDS": 60,
+    "CIMD_ENABLED": False,
+    "OAUTH2_RESPONSE_TYPES_SUPPORTED": ["code"],
+    "OAUTH2_GRANT_TYPES_SUPPORTED": ["authorization_code", "refresh_token"],
+    "OAUTH2_TOKEN_ENDPOINT_AUTH_METHODS_SUPPORTED": [
+        "none",
+        "client_secret_basic",
+        "client_secret_post",
+    ],
+    "OAUTH2_PROTECTED_RESOURCE_IDENTIFIER": MCP_RESOURCE_URL,
+    "OAUTH2_PROTECTED_RESOURCE_AUTHORIZATION_SERVERS": [API_PUBLIC_URL.rstrip("/")],
+    # Token platí jen pro MCP_RESOURCE_URL (porovnání s konfigurací, ne s
+    # adresou požadavku, kterou za proxy Django vidí jako http).
+    "RESOURCE_SERVER_TOKEN_RESOURCE_VALIDATOR": "olaf_mcp.oauth.validate_mcp_resource",
+}
 
 # Dev session debug — wire the SessionDebugMiddleware logger to stdout.
 LOGGING = {

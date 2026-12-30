@@ -15,6 +15,7 @@ from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
 from django.apps import apps
+from django.conf import settings
 from django.core.checks import registry
 from django.core.exceptions import ImproperlyConfigured
 from django.core.files.base import ContentFile
@@ -22,7 +23,6 @@ from django.core.files.storage import (
     InvalidStorageError,
     StorageHandler,
     default_storage,
-    storages,
 )
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
@@ -66,9 +66,11 @@ class FieldStorageTests(SimpleTestCase):
             with self.subTest(field=spec):
                 field = _field(*spec)
                 self.assertIs(field._storage_callable, private_storage)
-                self.assertIs(field.storage, storages["private"])
+                # Compare configuration, not instances: other tests override
+                # STORAGES, which rebuilds the storage handler.
+                self.assertEqual(field.storage.base_url, settings.PRIVATE_MEDIA_URL)
                 self.assertIsNot(field.storage, default_storage)
-                self.assertIsNot(field.storage, storages["default"])
+                self.assertNotEqual(field.storage.base_url, settings.MEDIA_URL)
 
     def test_public_fields_keep_default_storage(self) -> None:
         for spec in PUBLIC_FIELDS:
@@ -163,7 +165,7 @@ class _TempStorageTestCase(TestCase):
         name = field_file.name
         self.addCleanup(field_file.storage.delete, name)
         private = field_file.storage
-        self.assertIs(private, storages["private"])
+        self.assertEqual(private.base_url, settings.PRIVATE_MEDIA_URL)
         self.assertTrue(private.exists(name))
         self.assertTrue(private.path(name).startswith(self.private_root + os.sep))
         self.assertFalse(default_storage.exists(name))

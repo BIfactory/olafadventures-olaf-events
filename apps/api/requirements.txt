@@ -33,6 +33,13 @@ pytest-django==4.9.0
 # pywebpush + azure SDKs, but make it explicit so a dep upgrade
 # doesn't silently drop it.
 cryptography==50.0.0
+# OAuth 2.1 autorizační server pro MCP (etapa MCP-E1a): PKCE, DCR
+# (RFC 7591), metadata (RFC 8414/9728), tokeny uložené jen jako otisk.
+django-oauth-toolkit==3.4.2
+jwcrypto==1.6.4
+oauthlib==4.0.1
+# Přímá závislost django-oauth-toolkit; připnuto kvůli reprodukovatelnosti.
+urllib3==2.8.0
 # Notion API client — V2.1 event-from-source ingest.
 notion-client==2.2.1
 # iCal parsing pro personal calendar overlay v „Časová osa" canvas

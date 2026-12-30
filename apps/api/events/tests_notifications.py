@@ -158,9 +158,11 @@ class EventUpdateNotificationTests(TestCase):
         from django.core import mail
 
         mail.outbox = []
-        notify_event_updated(
-            self.event, ["location_text", "price_amount"], actor=self.owner
-        )
+        # E-mail se rozesílá až po uložení změny (on_commit).
+        with self.captureOnCommitCallbacks(execute=True):
+            notify_event_updated(
+                self.event, ["location_text", "price_amount"], actor=self.owner
+            )
         # Bell notifikace + jeden e-mail účastníkovi.
         self.assertEqual(Notification.objects.count(), 1)
         self.assertEqual(len(mail.outbox), 1)

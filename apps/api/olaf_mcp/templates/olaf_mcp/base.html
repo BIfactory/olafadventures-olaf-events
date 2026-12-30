@@ -1,0 +1,26 @@
+{% load olaf_mcp %}<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{% block title %}{% mcp_app_title %}{% endblock %}</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #f6f5f1; color: #1d1d1b; margin: 0; }
+    main { max-width: 32rem; margin: 3rem auto; padding: 1.5rem; background: #fff; border-radius: 12px; }
+    h1 { font-size: 1.3rem; margin-top: 0; }
+    .muted { color: #5b5b57; font-size: .95rem; word-break: break-all; }
+    ul { padding-left: 1.2rem; }
+    .actions { display: flex; gap: .75rem; flex-wrap: wrap; margin-top: 1.5rem; }
+    button, .button { font: inherit; padding: .65rem 1.1rem; border-radius: 8px; border: 1px solid #1d1d1b; background: #fff; color: #1d1d1b; text-decoration: none; cursor: pointer; }
+    fieldset { border: 1px solid #d8d6cf; border-radius: 8px; padding: .75rem 1rem; }
+    .choice { display: block; padding: .35rem 0; }
+    .connection { border-top: 1px solid #e5e3dc; padding-top: .75rem; margin-top: .75rem; }
+    h2 { font-size: 1.1rem; margin: .25rem 0; }
+    .primary { background: #1d1d1b; color: #fff; }
+  </style>
+</head>
+<body>
+  <main>{% block content %}{% endblock %}</main>
+</body>
+</html>
