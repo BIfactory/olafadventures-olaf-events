@@ -344,7 +344,11 @@ function buildSystemTiles(
     );
     tiles.push({
       k: "Termín",
-      v: formatCzDateRange(dates.eventStartsAt, dates.eventEndsAt),
+      v: formatCzDateRange(
+        dates.eventStartsAt,
+        dates.eventEndsAt,
+        dates.eventTz,
+      ),
       sub: timeSub || undefined,
     });
   }

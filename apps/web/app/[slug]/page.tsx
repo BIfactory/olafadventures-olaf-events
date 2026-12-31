@@ -424,7 +424,7 @@ function EventCard({
   muted?: boolean;
 }) {
   const cover = assetUrl(event.cover_url);
-  const dateLabel = formatEventDateRange(event.starts_at, event.ends_at);
+  const dateLabel = formatEventDateRange(event.starts_at, event.ends_at, event.tz);
   const cancelled = event.status === "cancelled";
   const price = formatEventPrice(event.price_amount, event.price_currency);
 

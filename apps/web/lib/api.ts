@@ -1,4 +1,5 @@
 import type { EventBlock, OrganizerLookupEntry } from "./event-blocks";
+import { dayInTz, eventTz } from "./event-tz";
 
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -17,26 +18,35 @@ export function assetUrl(path: string | null | undefined): string | undefined {
 
 /** Czech-locale date range pro karty + OG description.
  *  Inputy jsou ISO datumy z eventu (starts_at, ends_at).
- *  Stejný den / měsíc kondenzujeme („4.–5. července 2026"). */
-export function formatEventDateRange(starts: string, ends: string): string {
+ *  Stejný den / měsíc kondenzujeme („4.–5. července 2026").
+ *  Den se počítá v pásmu akce `tz`, ne v pásmu serveru. */
+export function formatEventDateRange(
+  starts: string,
+  ends: string,
+  tz: string,
+): string {
   const s = new Date(starts);
   const e = new Date(ends);
+  const timeZone = eventTz(tz);
+  const sDay = dayInTz(s, tz);
+  const eDay = dayInTz(e, tz);
   const fmt: Intl.DateTimeFormatOptions = {
     day: "numeric",
     month: "long",
     year: "numeric",
+    timeZone,
   };
-  const sameMonth =
-    s.getFullYear() === e.getFullYear() && s.getMonth() === e.getMonth();
+  const sameMonth = sDay.year === eDay.year && sDay.month === eDay.month;
   if (sameMonth) {
     const monthYear = s.toLocaleDateString("cs-CZ", {
       month: "long",
       year: "numeric",
+      timeZone,
     });
-    if (s.getDate() === e.getDate()) {
+    if (sDay.day === eDay.day) {
       return s.toLocaleDateString("cs-CZ", fmt);
     }
-    return `${s.getDate()}.–${e.getDate()}. ${monthYear}`;
+    return `${sDay.day}.–${eDay.day}. ${monthYear}`;
   }
   return `${s.toLocaleDateString("cs-CZ", fmt)} – ${e.toLocaleDateString(
     "cs-CZ",

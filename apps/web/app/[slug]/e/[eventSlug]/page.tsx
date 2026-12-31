@@ -17,6 +17,7 @@ import {
   formatEventDateRange,
   formatSpotsRemaining,
 } from "@/lib/api";
+import { eventTz, isSameDayInTz } from "@/lib/event-tz";
 import { serverFetch } from "@/lib/server-api";
 
 interface Props {
@@ -56,7 +57,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // og:title, jednou og:description). User report 2026-06-25. Místo
   // duplikace skládáme „termín · místo" — víc kontextu pro share.
   const firstDescLine = event.description.split("\n")[0]?.slice(0, 180);
-  const dateLabel = formatEventDateRange(event.starts_at, event.ends_at);
+  const dateLabel = formatEventDateRange(event.starts_at, event.ends_at, event.tz);
   const fallbackDescParts: string[] = [];
   if (dateLabel) fallbackDescParts.push(dateLabel);
   if (event.location_text) fallbackDescParts.push(event.location_text);
@@ -415,14 +416,16 @@ function FallbackHero({
 }) {
   const starts = new Date(event.starts_at);
   const ends = new Date(event.ends_at);
-  const sameDay = starts.toDateString() === ends.toDateString();
+  const timeZone = eventTz(event.tz);
+  const sameDay = isSameDayInTz(starts, ends, timeZone);
   const dateLabel = sameDay
     ? starts.toLocaleDateString("cs-CZ", {
         day: "numeric",
         month: "long",
         year: "numeric",
+        timeZone,
       })
-    : `${starts.toLocaleDateString("cs-CZ", { day: "numeric", month: "short" })} – ${ends.toLocaleDateString("cs-CZ", { day: "numeric", month: "short", year: "numeric" })}`;
+    : `${starts.toLocaleDateString("cs-CZ", { day: "numeric", month: "short", timeZone })} – ${ends.toLocaleDateString("cs-CZ", { day: "numeric", month: "short", year: "numeric", timeZone })}`;
   const cancelled = event.status === "cancelled";
   const isPast =
     event.status === "completed" || ends.getTime() < Date.now();

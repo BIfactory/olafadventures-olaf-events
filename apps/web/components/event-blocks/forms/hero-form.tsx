@@ -162,7 +162,7 @@ export function HeroForm({
                   <>
                     Zobrazí se:{" "}
                     <strong>
-                      {formatCzDateRange(eventStartsAt, eventEndsAt)}
+                      {formatCzDateRange(eventStartsAt, eventEndsAt, eventTz)}
                     </strong>
                     {formatCzTimeRange(eventStartsAt, eventEndsAt, eventTz) && (
                       <>
