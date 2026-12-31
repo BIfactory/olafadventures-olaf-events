@@ -5,6 +5,8 @@ import type {
   OrganizerLookupEntry,
 } from "@/lib/event-blocks";
 
+import { Alert } from "@/components/ui/card";
+
 import { DaysBlock } from "./days-block";
 import { FaqBlock } from "./faq-block";
 import { GalleryBlock } from "./gallery-block";
@@ -67,7 +69,36 @@ interface Props {
   eventDescription?: string;
 }
 
-export function BlockRenderer({
+/** Sekce zapsané AI horským průvodcem (id + typ jako na backendu, olaf_mcp/guide.py). */
+const GUIDE_BLOCK_TYPES: Record<string, string> = {
+  "guide-gear": "prose",
+  "guide-risks": "prose",
+  "guide-plan": "days",
+};
+
+/** Upozornění C5; znění drží shodně s olaf_mcp/guide.py (DISCLAIMER). */
+export const GUIDE_DISCLAIMER =
+  "Upozornění: AI horský průvodce je pomůcka. Nenahrazuje kvalifikovaného průvodce ani úsudek na místě.";
+
+export function isGuideBlock(block: { id?: string; type: string }): boolean {
+  return !!block.id && GUIDE_BLOCK_TYPES[block.id] === block.type;
+}
+
+/** Sekce od AI průvodce vždy s upozorněním C5 pod obsahem. */
+export function BlockRenderer(props: Props) {
+  const rendered = <BlockContent {...props} />;
+  if (!isGuideBlock(props.block)) return rendered;
+  return (
+    <>
+      {rendered}
+      <div className="mx-auto max-w-5xl px-4 pb-8" data-testid="guide-disclaimer">
+        <Alert variant="info">{GUIDE_DISCLAIMER}</Alert>
+      </div>
+    </>
+  );
+}
+
+function BlockContent({
   block,
   fallbackTitle,
   fallbackCtaHref,
