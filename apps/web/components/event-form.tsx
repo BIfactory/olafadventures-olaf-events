@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Alert, Card, CardSection } from "@/components/ui/card";
@@ -105,6 +105,17 @@ function fromLocalInput(value: string): string {
   return new Date(value).toISOString();
 }
 
+/** Délka mezi dvěma hodnotami "YYYY-MM-DDTHH:mm" v ms (podle hodin na zdi). */
+function localDuration(start: string, end: string): number {
+  if (!start || !end) return 0;
+  return Date.parse(`${end}Z`) - Date.parse(`${start}Z`);
+}
+
+/** Posune "YYYY-MM-DDTHH:mm" o `ms`. */
+function shiftLocal(value: string, ms: number): string {
+  return new Date(Date.parse(`${value}Z`) + ms).toISOString().slice(0, 16);
+}
+
 /**
  * Event mechanics form — owner-only fields that drive how the event behaves
  * (time, capacity, RSVP, sharing, status). All visual landing content lives
@@ -129,6 +140,10 @@ export function EventForm({
 
   const [startsAt, setStartsAt] = useState(toLocalInput(initial?.starts_at));
   const [endsAt, setEndsAt] = useState(toLocalInput(initial?.ends_at));
+  // Délka akce, jak ji tvůrce naposledy určil koncem. Drží se zvlášť,
+  // protože psaní času začátku prochází i mezihodnotami.
+  const durationRef = useRef(localDuration(startsAt, endsAt));
+
   // Fixed for V1 — see comment in the render where the tz field used to
   // be. setTz isn't bound to UI anymore; keep the constant for payload.
   const tz = initial?.tz ?? "Europe/Prague";
@@ -485,13 +500,13 @@ export function EventForm({
                 value={startsAt}
                 onChange={(next) => {
                   setStartsAt(next);
-                  // Když je konec prázdný nebo leží před novým začátkem,
-                  // posuň ho na stejnou hodnotu — tvůrce pak nemusí
-                  // v end pickeru znova proklikávat kalendář zpátky
-                  // na datum začátku. (Formát "YYYY-MM-DDTHH:MM"
+                  // Když je konec prázdný, předvyplň ho začátkem — tvůrce
+                  // pak nemusí v end pickeru znova proklikávat kalendář.
+                  // Když začátek dosáhne konce, posuň konec tak, aby
+                  // zůstala délka akce. (Formát "YYYY-MM-DDTHH:MM"
                   // je lexikograficky srovnatelný.)
-                  if (next && (!endsAt || endsAt < next)) {
-                    setEndsAt(next);
+                  if (next && (!endsAt || endsAt <= next)) {
+                    setEndsAt(shiftLocal(next, Math.max(0, durationRef.current)));
                   }
                 }}
               />
@@ -501,7 +516,10 @@ export function EventForm({
                 id="ends"
                 required
                 value={endsAt}
-                onChange={setEndsAt}
+                onChange={(next) => {
+                  setEndsAt(next);
+                  durationRef.current = localDuration(startsAt, next);
+                }}
               />
             </Field>
             {/* Timezone is fixed to Europe/Prague for V1 — owners didn't

@@ -5,6 +5,8 @@
  * builder form.
  */
 
+import { dayInTz, eventTz, isSameDayInTz } from "./event-tz";
+
 export interface BlockMetaTile {
   k: string;
   v: string;
@@ -35,25 +37,22 @@ export interface BlockDay {
  *  - Stejný měsíc:      „16.–19. dubna 2026"
  *  - Různý měsíc:       „30. dubna – 2. května 2026"
  *  - Různý rok:         „30. prosince 2026 – 2. ledna 2027"
- *  Prázdný `endsAt` → jen datum startu. */
+ *  Prázdný `endsAt` → jen datum startu. Den se počítá v pásmu akce. */
 export function formatCzDateRange(
   startsAt: string,
   endsAt: string,
+  tz: string,
 ): string {
   const s = new Date(startsAt);
   if (Number.isNaN(s.getTime())) return "";
   const e = endsAt ? new Date(endsAt) : null;
-  const sDay = s.getDate();
-  const sMonth = s.getMonth();
-  const sYear = s.getFullYear();
+  const { day: sDay, month: sMonth, year: sYear } = dayInTz(s, tz);
   const monthFmt = (d: Date) =>
-    d.toLocaleDateString("cs-CZ", { month: "long" });
+    d.toLocaleDateString("cs-CZ", { month: "long", timeZone: eventTz(tz) });
   if (!e || Number.isNaN(e.getTime())) {
     return `${sDay}. ${monthFmt(s)} ${sYear}`;
   }
-  const eDay = e.getDate();
-  const eMonth = e.getMonth();
-  const eYear = e.getFullYear();
+  const { day: eDay, month: eMonth, year: eYear } = dayInTz(e, tz);
   const sameDay = sDay === eDay && sMonth === eMonth && sYear === eYear;
   if (sameDay) return `${sDay}. ${monthFmt(s)} ${sYear}`;
   if (sYear !== eYear) {
@@ -71,18 +70,11 @@ export function formatCzTimeInTz(iso: string, tz: string): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  try {
-    return d.toLocaleTimeString("cs-CZ", {
-      hour: "numeric",
-      minute: "2-digit",
-      timeZone: tz || undefined,
-    });
-  } catch {
-    return d.toLocaleTimeString("cs-CZ", {
-      hour: "numeric",
-      minute: "2-digit",
-    });
-  }
+  return d.toLocaleTimeString("cs-CZ", {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: eventTz(tz),
+  });
 }
 
 /** Sub-řádek pod datumem v „Termín" dlaždici — čas startu (a konce,
@@ -99,11 +91,7 @@ export function formatCzTimeRange(
   if (Number.isNaN(s.getTime())) return "";
   const startTime = formatCzTimeInTz(startsAt, tz);
   if (!e || Number.isNaN(e.getTime())) return `Start v ${startTime}`;
-  const sameDay =
-    s.getDate() === e.getDate() &&
-    s.getMonth() === e.getMonth() &&
-    s.getFullYear() === e.getFullYear();
-  if (sameDay) {
+  if (isSameDayInTz(s, e, tz)) {
     return `${startTime}–${formatCzTimeInTz(endsAt, tz)}`;
   }
   return `Start v ${startTime}`;

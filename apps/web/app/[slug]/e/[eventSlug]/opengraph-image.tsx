@@ -47,7 +47,7 @@ export default async function EventOgImage({ params }: Props) {
   const cover =
     assetUrl(ev.cover_url) ?? heroCover ?? assetUrl(ev.workspace_logo_url);
 
-  const dateLabel = formatEventDateRange(ev.starts_at, ev.ends_at);
+  const dateLabel = formatEventDateRange(ev.starts_at, ev.ends_at, ev.tz);
   const metaParts = [dateLabel, ev.location_text].filter(Boolean);
 
   return new ImageResponse(

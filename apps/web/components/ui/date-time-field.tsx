@@ -27,10 +27,8 @@ function pad(n: number) {
   return String(n).padStart(2, "0");
 }
 
-function combine(date: Date | undefined, time: string): string {
-  if (!date) return "";
-  const d = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-  return time ? `${d}T${time}` : `${d}T00:00`;
+function combine(date: Date, time: string): string {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${time}`;
 }
 
 const DISPLAY_FMT = new Intl.DateTimeFormat("cs-CZ", {
@@ -51,10 +49,14 @@ export function DateTimeField({
   const fieldId = id ?? reactId;
 
   const [open, setOpen] = useState(false);
+  // Rozpracovaný výběr, když zatím chybí den nebo čas. Rodič dostane
+  // hodnotu až po doplnění obojího; do té doby nejde formulář odeslat.
+  const [draft, setDraft] = useState<{ date: Date | undefined; time: string } | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
-  const { date, time } = parseValue(value);
+  const { date, time } = draft ?? parseValue(value);
+  const missing = draft ? (date ? "Doplň čas." : "Vyber den.") : null;
 
   useEffect(() => {
     if (!open) return;
@@ -77,12 +79,25 @@ export function DateTimeField({
     };
   }, [open]);
 
+  function update(d: Date | undefined, t: string) {
+    if (d && t) {
+      setDraft(null);
+      onChange(combine(d, t));
+    } else if (d || t) {
+      setDraft({ date: d, time: t });
+    } else {
+      setDraft(null);
+      onChange("");
+    }
+  }
+
   function pickDate(d: Date | undefined) {
-    onChange(combine(d, time));
+    // Zrušení dne u nepovinného pole vymaže celou hodnotu.
+    update(d, d || required ? time : "");
   }
 
   function pickTime(t: string) {
-    onChange(combine(date, t));
+    update(date, t);
   }
 
   const label = date ? DISPLAY_FMT.format(date) : placeholder;
@@ -104,14 +119,14 @@ export function DateTimeField({
         <span className="flex items-center gap-2 truncate">
           <CalendarIcon />
           <span className="truncate">{label}</span>
-          {date && time ? (
+          {time ? (
             <span className="text-ink-500">· {time}</span>
           ) : null}
         </span>
         <ChevronDownIcon open={open} />
       </button>
 
-      {required && !value ? (
+      {draft || (required && !value) ? (
         <input
           type="text"
           required
@@ -120,9 +135,15 @@ export function DateTimeField({
           value=""
           onChange={() => {}}
           onFocus={() => triggerRef.current?.focus()}
-          className="pointer-events-none absolute inset-0 h-full w-full opacity-0"
+          className="pointer-events-none absolute inset-0 h-11 w-full opacity-0"
         />
       ) : null}
+
+      {missing && (
+        <p role="status" className="mt-1 text-xs text-danger">
+          {missing}
+        </p>
+      )}
 
       {open && (
         <div
