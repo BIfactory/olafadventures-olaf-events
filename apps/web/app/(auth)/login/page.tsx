@@ -10,6 +10,7 @@ import { Alert } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/field";
 import { PasswordInput } from "@/components/ui/password-input";
 import { ApiError, auth } from "@/lib/api";
+import { safeNext } from "@/lib/safe-next";
 
 export default function LoginPage() {
   return (
@@ -22,9 +23,8 @@ export default function LoginPage() {
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextParam = searchParams.get("next");
-  // Only allow same-origin relative paths so a crafted ?next= can't redirect off-site.
-  const safeNext = nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//") ? nextParam : null;
+  // Cíl po přihlášení: cesta v aplikaci, nebo stránka souhlasu na API.
+  const next = safeNext(searchParams.get("next"));
   // `?email=` prefill (např. z join-page 409 email_has_account redirect) —
   // user nemusí adresu psát znovu.
   const emailParam = searchParams.get("email") ?? "";
@@ -48,7 +48,12 @@ function LoginForm() {
     setResentNotice(null);
     try {
       await auth.login({ email, password });
-      router.push(safeNext ?? "/dashboard");
+      if (next?.kind === "absolute") {
+        // Stránka mimo aplikaci, proto plná navigace.
+        window.location.assign(next.href);
+      } else {
+        router.push(next?.href ?? "/dashboard");
+      }
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 403 && err.data?.code === "email_not_verified") {

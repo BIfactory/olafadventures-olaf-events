@@ -3,6 +3,11 @@ import type { EventBlock, OrganizerLookupEntry } from "./event-blocks";
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
+/** Origin API (schéma + host + port). */
+export function apiOrigin(): string {
+  return new URL(API_URL).origin;
+}
+
 /** Build an absolute URL for an asset served by the API (e.g. /media/xxx). */
 export function assetUrl(path: string | null | undefined): string | undefined {
   if (!path) return undefined;
@@ -2053,6 +2058,18 @@ export const communities = {
     ),
 };
 
+/** Vstup zjednodušené tvorby akce (B1). */
+export interface SimpleEventPayload {
+  title: string;
+  starts_at: string;
+  ends_at?: string | null;
+  tz?: string;
+  location_text?: string;
+  map_url?: string;
+  description?: string;
+  publish?: boolean;
+}
+
 export interface EventWritePayload {
   slug: string;
   title: string;
@@ -2348,6 +2365,13 @@ export const events = {
     ),
   create: (workspaceSlug: string, payload: EventWritePayload) =>
     apiFetch<Event>(`/api/events/${workspaceSlug}/create/`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  /** Zjednodušená tvorba akce (PRD B1–B3): pár údajů → hotová stránka
+   *  akce. Stejná pravidla jako `create`; bez `publish` vzniká koncept. */
+  createSimple: (workspaceSlug: string, payload: SimpleEventPayload) =>
+    apiFetch<Event>(`/api/events/${workspaceSlug}/create-simple/`, {
       method: "POST",
       body: JSON.stringify(payload),
     }),
