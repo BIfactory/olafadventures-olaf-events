@@ -360,7 +360,8 @@ class McpAuthorizationView(AuthorizationView):
         response["Content-Security-Policy"] = "frame-ancestors 'none'"
         response["X-Frame-Options"] = "DENY"
         response["Cache-Control"] = "no-store"
-        response["Referrer-Policy"] = "no-referrer"
+        # same-origin: s no-referrer posílá prohlížeč u formuláře "Origin: null" a CSRF ho odmítne.
+        response["Referrer-Policy"] = "same-origin"
         return response
 
 
